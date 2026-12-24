@@ -1,0 +1,178 @@
+{
+  "environment": {
+    "platform": "Linux x86_64",
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "python": "3.12.16",
+    "pydot": "4.0.1",
+    "pydot_rs": "0.2.0",
+    "graphviz": "dot - graphviz version 2.42.4 (0)"
+  },
+  "formats": [
+    "svg",
+    "plain"
+  ],
+  "samples": 15,
+  "warmups": 3,
+  "results": [
+    {
+      "file": "badvoro.dot",
+      "dot_sha256": "e7918375f27e580dc714aec48f939ea19b82e4835df94fea2afc6e52ac8a1457",
+      "graphs": 1,
+      "edges": 1616,
+      "output_bytes_equal": true,
+      "outputs": [
+        {
+          "svg": {
+            "bytes": 792149,
+            "sha256": "9c9857dad383ccc2acb8c15244f5b122e9456ea5760df5f338f8044deefa4af9"
+          },
+          "plain": {
+            "bytes": 342726,
+            "sha256": "786e2da9a2eb9351e10afff6744f48da973d5cb2f53b794e4c3daf66c9f9d4d3"
+          }
+        }
+      ],
+      "times_ms": {
+        "separate": {
+          "median": 1247.706932,
+          "p25": 1199.7088800000001,
+          "p75": 1285.1561445
+        },
+        "combined": {
+          "median": 614.099048,
+          "p25": 600.889089,
+          "p75": 676.775262
+        }
+      },
+      "speedup": 2.031768223812651
+    },
+    {
+      "file": "sched1.dot",
+      "dot_sha256": "2f1f9800c96782c8bc36816dc8e4a1dc2d7b69efd2d71b7e5cb0a6cf7638ce01",
+      "graphs": 1,
+      "edges": 27,
+      "output_bytes_equal": true,
+      "outputs": [
+        {
+          "svg": {
+            "bytes": 22583,
+            "sha256": "9f7cc1afa7d385edc3716fdc26bb26bbee2d857a188ba312f7c04103cdcc73a1"
+          },
+          "plain": {
+            "bytes": 5036,
+            "sha256": "925007aca6369dc5dfa4309c10e48e4f34b315d24271332b630ae8e89abcc33b"
+          }
+        }
+      ],
+      "times_ms": {
+        "separate": {
+          "median": 28.857906,
+          "p25": 28.398764999999997,
+          "p75": 29.4887835
+        },
+        "combined": {
+          "median": 15.03548,
+          "p25": 14.580801000000001,
+          "p75": 15.4845545
+        }
+      },
+      "speedup": 1.9193205670853208
+    },
+    {
+      "file": "cargo-dependencies.dot",
+      "dot_sha256": "41ba4f65f03511d6bba47e86266cffe6edfe0e8545668e921fcffdc4a14acea5",
+      "graphs": 1,
+      "edges": 91,
+      "output_bytes_equal": true,
+      "outputs": [
+        {
+          "svg": {
+            "bytes": 51724,
+            "sha256": "8a733068c226b9b50b30e2c5bb33f698ad360f421b803cd9bf12c539fc1c7bf3"
+          },
+          "plain": {
+            "bytes": 17731,
+            "sha256": "3f8b706b08e3979639107425bffaac2b1a572f1795b275ac0c508aff5d3fa59c"
+          }
+        }
+      ],
+      "times_ms": {
+        "separate": {
+          "median": 35.382101,
+          "p25": 34.298652000000004,
+          "p75": 36.650439500000005
+        },
+        "combined": {
+          "median": 18.600618,
+          "p25": 17.605167,
+          "p75": 18.88767
+        }
+      },
+      "speedup": 1.9022002924849055
+    },
+    {
+      "file": "profile.gv",
+      "dot_sha256": "ad498c50838e41b5eb5c6aa65314e45be4875f07a388991a7f4a1e8b235515e6",
+      "graphs": 1,
+      "edges": 85,
+      "output_bytes_equal": true,
+      "outputs": [
+        {
+          "svg": {
+            "bytes": 46711,
+            "sha256": "9902d91c8b6a6187e7a70872140d1b39aa140560c350deed6b7a1572b38d5a45"
+          },
+          "plain": {
+            "bytes": 16296,
+            "sha256": "52cabcac58c4795aa592b1b4373bd41cd05f346526022b3c5a4ff4b9b6f3ed36"
+          }
+        }
+      ],
+      "times_ms": {
+        "separate": {
+          "median": 35.131385,
+          "p25": 34.4738855,
+          "p75": 35.6818745
+        },
+        "combined": {
+          "median": 18.019975,
+          "p25": 17.702058,
+          "p75": 18.7474845
+        }
+      },
+      "speedup": 1.9495801187293547
+    },
+    {
+      "file": "Linux_kernel_diagram.gv",
+      "dot_sha256": "652086437129d0254bc7ada5c4c17be4b32a166bc6b3605626ec10465c464383",
+      "graphs": 1,
+      "edges": 68,
+      "output_bytes_equal": true,
+      "outputs": [
+        {
+          "svg": {
+            "bytes": 36287,
+            "sha256": "a7b14037d16fc1b331ec5e01d9321f73922ed541dd76b123feb7295dda401422"
+          },
+          "plain": {
+            "bytes": 12653,
+            "sha256": "cfea8c305b108280e4efba88ce8dd625d33741487bd762b4f24d8d485eb35b6e"
+          }
+        }
+      ],
+      "times_ms": {
+        "separate": {
+          "median": 45.418534,
+          "p25": 44.667451,
+          "p75": 47.7902375
+        },
+        "combined": {
+          "median": 22.518427,
+          "p25": 22.2838925,
+          "p75": 23.03673
+        }
+      },
+      "speedup": 2.016949674149087
+    }
+  ]
+}

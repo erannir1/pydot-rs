@@ -52,11 +52,54 @@ def simplify_figure(data, output):
     save_figure(figure, output)
 
 
+def render_many_figure(data, output):
+    rows = data["results"]
+    separate = [row["times_ms"]["separate"]["median"] for row in rows]
+    combined = [row["times_ms"]["combined"]["median"] for row in rows]
+    positions = list(range(len(rows)))
+    figure, axis = plt.subplots(figsize=(9.8, 4.5), facecolor="#fbfcfe")
+    figure.subplots_adjust(left=0.27, right=0.90, bottom=0.20, top=0.73)
+    axis.set_facecolor("#fbfcfe")
+    axis.set_xscale("log")
+    axis.set_axisbelow(True)
+    axis.grid(axis="x", color="#dce3ec", linewidth=0.8)
+    low, high = min(separate + combined) / 1.5, max(separate + combined) * 1.5
+    axis.set_xlim(low, high)
+    ticks = [5, 10, 20, 50, 100, 200, 500, 1000, 2000]
+    axis.set_xticks([tick for tick in ticks if low <= tick <= high])
+    axis.xaxis.set_major_formatter(FuncFormatter(lambda value, _: f"{value:g}"))
+    axis.minorticks_off()
+    axis.hlines(positions, combined, separate, color="#b5c0d0", linewidth=2)
+    for values, color, label, offset in (
+        (separate, "#63718a", "Two launches", 10),
+        (combined, "#087f72", "One launch", -12),
+    ):
+        axis.scatter(values, positions, s=45, color=color, label=label, zorder=3)
+        for position, value in zip(positions, values):
+            axis.annotate(
+                f"{value:,.1f}", (value, position), xytext=(0, offset),
+                textcoords="offset points", ha="center", va="center",
+                fontsize=9, color="#14243b",
+            )
+    axis.set_yticks(positions, [row["file"] for row in rows])
+    axis.set_ylim(len(rows) - 0.45, -0.55)
+    axis.set_xlabel("Time for both outputs (ms, log scale)", labelpad=10, color="#4c5f77")
+    axis.tick_params(axis="both", length=0, labelcolor="#243650", labelsize=10)
+    for spine in axis.spines.values():
+        spine.set_visible(False)
+    figure.text(0.048, 0.93, "Rendering SVG and Plain with Graphviz", fontsize=17, weight="bold", color="#14243b")
+    figure.text(0.048, 0.85, f"Identical outputs on five DOT files  ·  Median of {data['samples']} paired runs", fontsize=10, color="#4c5f77")
+    axis.legend(loc="lower right", bbox_to_anchor=(1, 1.04), ncol=2, frameon=False, fontsize=9)
+    save_figure(figure, output)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("measurements", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--simplify", action="store_true", help="Plot the simplify before-and-after comparison.")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--simplify", action="store_true", help="Plot the simplify before-and-after comparison.")
+    modes.add_argument("--render-many", action="store_true", help="Plot separate and combined Graphviz renders.")
     args = parser.parse_args()
     data = json.loads(args.measurements.read_text(encoding="utf-8"))
 
@@ -69,6 +112,9 @@ def main():
     )
     if args.simplify:
         simplify_figure(data, args.output)
+        return
+    if args.render_many:
+        render_many_figure(data, args.output)
         return
 
     rows = data["results"]

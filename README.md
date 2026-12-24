@@ -195,16 +195,54 @@ python benchmarks/render_svg.py --output /tmp/pydot-rs-render-svg.json \
   profile.gv Linux_kernel_diagram.gv
 ```
 
+### Multiple formats in one Graphviz process
+
+```python
+outputs = graph.create_many(["svg", "plain"], encoding="utf-8")
+svg_bytes = outputs["svg"]
+coordinates = outputs["plain"].decode("utf-8")
+```
+
+`create_many()` serializes DOT and stages shape files once, runs the Rust
+Graphviz launcher once, and returns an ordered dictionary of format names to
+bytes. Duplicate names share an entry. The optional `prog` argument selects
+the Graphviz executable and its layout options. The method manages format
+selection and output paths.
+
+![Before-and-after SVG and Plain rendering on five files. A single Graphviz launch cuts the total time by roughly half on every file.](docs/render-many-speedup.svg)
+
+| Input | Two `create()` calls (ms) | One `create_many()` call (ms) | Speedup |
+| --- | ---: | ---: | ---: |
+| `badvoro.dot` | 1,247.71 | 614.10 | 2.03× |
+| `sched1.dot` | 28.86 | 15.04 | 1.92× |
+| `cargo-dependencies.dot` | 35.38 | 18.60 | 1.90× |
+| `profile.gv` | 35.13 | 18.02 | 1.95× |
+| `Linux_kernel_diagram.gv` | 45.42 | 22.52 | 2.02× |
+
+The [recorded results](benchmarks/data/render-many.json) use medians of 15
+paired runs after three warm-ups. Parsing happens before timing. Each timed
+call includes serialization, the Graphviz process or processes, and reading
+the rendered bytes. For every run, both pydot-rs paths produced SVG and Plain
+bytes identical to PyDOT's separate renders. The report records the hashes of
+the inputs and both outputs.
+
+```bash
+python benchmarks/render_many.py --output /tmp/pydot-rs-render-many.json \
+  badvoro.dot sched1.dot benchmarks/data/cargo-dependencies.dot \
+  profile.gv Linux_kernel_diagram.gv
+python benchmarks/plot.py --render-many /tmp/pydot-rs-render-many.json docs/render-many-speedup.svg
+```
+
 ## Tests and coverage
 
-The run combined **44 project tests** and **252 upstream PyDOT 4.0.1 tests**,
+The run combined **48 project tests** and **252 upstream PyDOT 4.0.1 tests**,
 including Graphviz rendering and the shape-file test. Measurements use Linux
 x86-64 and CPython 3.12.16.
 
 | Layer | Line or statement coverage | Other coverage |
 | --- | ---: | --- |
 | Rust extension | 95.5% (1177/1232) | 80.4% (1423/1771) instrumented regions |
-| Python compatibility layer | 91.2% (602/660) | 82.8% (154/186) branches |
+| Python compatibility layer | 91.6% (635/693) | 83.8% (166/198) branches |
 
 The native coverage report comes from an LLVM-instrumented wheel loaded by the
 Python test processes. Coverage.py measures the Python layer. The Linux run

@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 import pydot_rust as dot
+from pydot_rust import _native
 
 
 class GraphOperationsTest(unittest.TestCase):
@@ -411,6 +412,62 @@ class GraphOperationsTest(unittest.TestCase):
             path = Path(tmp) / "graph.svg"
             self.assertTrue(graph.write(path, format="svg"))
             self.assertIn(b"<svg", path.read_bytes())
+
+    @unittest.skipUnless(shutil.which("dot"), "Graphviz is required")
+    def test_create_many_renders_equal_bytes_with_one_launch_and_one_write(self):
+        graph = dot.Dot("demo")
+        graph.add_edge(dot.Edge("a", "b", label="café"))
+        formats = ("svg", "plain")
+        prog = ("dot", "-Gbgcolor=lavender")
+        expected = {
+            name: graph.create(prog=prog, format=name, encoding="utf-8")
+            for name in formats
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            asset = Path(directory, "asset")
+            asset.write_bytes(b"data")
+            graph.set_shape_files(str(asset))
+            original_render = _native.render
+
+            def render(program, arguments, working_dir, **kwargs):
+                self.assertEqual(Path(working_dir, "asset").read_bytes(), b"data")
+                return original_render(program, arguments, working_dir, **kwargs)
+
+            with patch.object(_native, "render", side_effect=render) as launch:
+                with patch.object(graph, "write", wraps=graph.write) as write:
+                    actual = graph.create_many((*formats, "svg"), prog=prog, encoding="utf-8")
+            launch.assert_called_once()
+            write.assert_called_once()
+        self.assertEqual(actual, expected)
+        self.assertEqual(tuple(actual), formats)
+
+    def test_create_many_validates_formats_and_output_options(self):
+        graph = dot.Dot()
+        with patch.object(_native, "render") as render:
+            self.assertEqual(graph.create_many([]), {})
+            for formats in ("svg", ["svg", 5]):
+                with self.subTest(formats=formats), self.assertRaises(TypeError):
+                    graph.create_many(formats)
+            with self.assertRaisesRegex(ValueError, "non-empty"):
+                graph.create_many([""])
+            for argument in ("-Tpng", "-o", "-oelsewhere", "-O"):
+                with self.subTest(argument=argument), self.assertRaisesRegex(ValueError, "manages"):
+                    graph.create_many(["svg", "plain"], prog=["dot", argument])
+            render.assert_not_called()
+
+    def test_create_many_reports_a_missing_output_and_cleans_up(self):
+        graph = dot.Dot()
+        with patch.object(_native, "render", return_value=(b"", b"", 0)) as render:
+            with self.assertRaisesRegex(RuntimeError, 'did not produce output for "svg"'):
+                graph.create_many(["svg", "plain"])
+        self.assertFalse(Path(render.call_args.args[2]).exists())
+
+    @unittest.skipUnless(shutil.which("dot"), "Graphviz is required")
+    def test_create_many_propagates_renderer_errors(self):
+        output = StringIO()
+        with redirect_stdout(output), self.assertRaisesRegex(AssertionError, "returned code"):
+            dot.Dot().create_many(["svg", "pydot-rs-invalid-format"])
+        self.assertIn("pydot-rs-invalid-format", output.getvalue())
 
     @unittest.skipUnless(sys.platform == "linux", "Linux executable search")
     def test_default_renderer_preserves_path_order_and_launch_fallback(self):

@@ -1345,6 +1345,50 @@ class Dot(Graph):
         """
         self.prog = prog
 
+    def _graphviz_program(
+        self, prog: list[str] | tuple[str, ...] | str | None
+    ) -> tuple[str, list[str]]:
+        if prog is None:
+            prog = self.prog
+        assert prog is not None
+        if isinstance(prog, (list, tuple)):
+            return prog[0], list(prog[1:])
+        return prog, []
+
+    def _prepare_graphviz_input(self, directory: str, encoding: str | None) -> str:
+        with tempfile.NamedTemporaryFile(dir=directory, delete=False) as source:
+            path = source.name
+        self.write(path, encoding=encoding)
+
+        for image in self.shape_files:
+            target = os.path.join(directory, os.path.basename(image))
+            with open(image, "rb") as incoming, open(target, "wb") as outgoing:
+                outgoing.write(incoming.read())
+        return path
+
+    @staticmethod
+    def _run_graphviz(prog: str, arguments: list[str], directory: str) -> bytes:
+        default_program = prog in DEFAULT_PROGRAMS
+        executable = prog + get_executable_extension() if default_program else prog
+        try:
+            stdout, stderr, code = _native.render(
+                executable, arguments, directory, resolve_path=default_program
+            )
+        except OSError as error:
+            if error.errno == errno.ENOENT:
+                args = list(error.args)
+                args[1] = f'"{prog}" not found in path.'
+                raise OSError(*args)
+            raise
+
+        if code != 0:
+            print(
+                f'"{prog}" with args {arguments} returned code: {code}\n\n'
+                f"stdout, stderr:\n {stdout}\n{stderr}\n"
+            )
+            raise AssertionError(f'"{prog}" with args {arguments} returned code: {code}')
+        return stdout
+
     def write(
         self,
         path: str | bytes,
@@ -1385,15 +1429,15 @@ class Dot(Graph):
         else:
             s = self.create(prog, format, encoding=encoding)
             with open(path, mode="wb") as f:
-                f.write(s)  # type: ignore
+                f.write(s)
         return True
 
     def create(
         self,
-        prog: list[str] | tuple[str] | str | None = None,
+        prog: list[str] | tuple[str, ...] | str | None = None,
         format: str = "ps",
         encoding: str | None = None,
-    ) -> str:
+    ) -> bytes:
         """Creates and returns a binary image for the graph.
 
         create will write the graph to a tempworary dot file in the
@@ -1448,57 +1492,60 @@ class Dot(Graph):
           then you may want to give the absolute path to the
           executable (for example, to `dot.exe`) in `prog`.
         """
-        if prog is None:
-            prog = self.prog
-
-        assert prog is not None
-
-        if isinstance(prog, (list, tuple)):
-            prog, args = prog[0], prog[1:]
-        else:
-            args = []  # type: ignore
-
-        # temp file
+        executable, options = self._graphviz_program(prog)
         with tempfile.TemporaryDirectory() as tmp_dir:
-            fp = tempfile.NamedTemporaryFile(dir=tmp_dir, delete=False)
-            fp.close()
-            self.write(fp.name, encoding=encoding)
+            source = self._prepare_graphviz_input(tmp_dir, encoding)
+            return self._run_graphviz(executable, [f"-T{format}", *options, source], tmp_dir)
 
-            # For each of the image files, copy it to the temporary directory
-            # with the same filename as the original
-            for img in self.shape_files:
-                outfile = os.path.join(tmp_dir, os.path.basename(img))
-                with open(img, "rb") as img_in, open(outfile, "wb") as img_out:
-                    img_data = img_in.read()
-                    img_out.write(img_data)
+    def create_many(
+        self,
+        formats: Sequence[str],
+        prog: list[str] | tuple[str, ...] | str | None = None,
+        encoding: str | None = None,
+    ) -> dict[str, bytes]:
+        """Render several formats with one Graphviz invocation.
 
-            arguments = [f"-T{format}"] + args + [fp.name]  # type: ignore
+        Return one byte string per distinct format, in request order. An
+        empty sequence returns an empty dictionary. The formats are passed
+        to Graphviz as `-T` values, including renderer selectors such as
+        `svg:cairo`. Use `prog` for layout and attribute options. This
+        method manages the format and output options itself.
+        """
+        if isinstance(formats, str):
+            raise TypeError("formats must be a sequence of format strings")
+        requested = tuple(formats)
+        if any(not isinstance(format_name, str) for format_name in requested):
+            raise TypeError("formats must contain only strings")
+        if any(not format_name for format_name in requested):
+            raise ValueError("format names must be non-empty")
+        if not requested:
+            return {}
 
-            try:
-                default_program = prog in DEFAULT_PROGRAMS
-                executable = prog + get_executable_extension() if default_program else prog
-                stdout_data, stderr_data, returncode = _native.render(
-                    executable, arguments, tmp_dir, resolve_path=default_program
-                )
-            except OSError as e:
-                if e.errno == errno.ENOENT:
-                    args = list(e.args)  # type: ignore
-                    args[1] = f'"{prog}" not found in path.'  # type: ignore
-                    raise OSError(*args)
-                else:
-                    raise
+        executable, options = self._graphviz_program(prog)
+        if any(option.startswith(("-T", "-o", "-O")) for option in options):
+            raise ValueError("create_many manages Graphviz -T, -o, and -O options")
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            source = self._prepare_graphviz_input(tmp_dir, encoding)
+            output_dir = tempfile.mkdtemp(dir=tmp_dir)
+            paths = {
+                format_name: os.path.join(output_dir, str(index))
+                for index, format_name in enumerate(dict.fromkeys(requested))
+            }
+            arguments = []
+            for format_name, path in paths.items():
+                arguments.extend((f"-T{format_name}", "-o", path))
+            self._run_graphviz(executable, [*arguments, *options, source], tmp_dir)
 
-        if returncode != 0:
-            code = returncode
-            print(
-                f'"{prog}" with args {arguments} returned code: {code}\n\n'
-                f"stdout, stderr:\n {stdout_data}\n{stderr_data}\n"
-            )
-
-        if returncode != 0:
-            raise AssertionError(f'"{prog}" with args {arguments} returned code: {returncode}')
-
-        return stdout_data
+            outputs = {}
+            for format_name, path in paths.items():
+                try:
+                    with open(path, "rb") as output:
+                        outputs[format_name] = output.read()
+                except FileNotFoundError as error:
+                    raise RuntimeError(
+                        f'Graphviz did not produce output for "{format_name}".'
+                    ) from error
+            return outputs
 
 
 __generate_format_methods(Dot)
