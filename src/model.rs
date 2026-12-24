@@ -17,6 +17,22 @@ pub fn insert_edge_record<'py>(
     }
 }
 
+pub(crate) fn edge_record<'py>(
+    points: &Bound<'py, PyTuple>,
+    attrs: &Bound<'py, PyDict>,
+    parent: &Bound<'py, PyAny>,
+    sequence: usize,
+) -> PyResult<Bound<'py, PyDict>> {
+    let py = parent.py();
+    let state = PyDict::new(py);
+    state.set_item(pyo3::intern!(py, "points"), points)?;
+    state.set_item(pyo3::intern!(py, "attributes"), attrs)?;
+    state.set_item(pyo3::intern!(py, "type"), pyo3::intern!(py, "edge"))?;
+    state.set_item(pyo3::intern!(py, "parent_graph"), parent)?;
+    state.set_item(pyo3::intern!(py, "sequence"), sequence)?;
+    Ok(state)
+}
+
 pub(crate) fn insert_edge_pairs<'py>(
     graph: &Bound<'py, PyAny>,
     pairs: Vec<(String, String)>,
@@ -31,12 +47,7 @@ pub(crate) fn insert_edge_pairs<'py>(
     let count = pairs.len();
     for (offset, (source, destination)) in pairs.into_iter().enumerate() {
         let points = PyTuple::new(py, [source, destination])?;
-        let record = PyDict::new(py);
-        record.set_item(pyo3::intern!(py, "points"), &points)?;
-        record.set_item(pyo3::intern!(py, "attributes"), PyDict::new(py))?;
-        record.set_item(pyo3::intern!(py, "type"), pyo3::intern!(py, "edge"))?;
-        record.set_item(pyo3::intern!(py, "parent_graph"), graph)?;
-        record.set_item(pyo3::intern!(py, "sequence"), first + offset)?;
+        let record = edge_record(&points, &PyDict::new(py), graph, first + offset)?;
         insert_edge_record(&children, points.as_any(), record.as_any())?;
     }
     state.set_item(sequence_key, first + count)
@@ -211,8 +222,54 @@ pub fn edge_text(
     ))
 }
 
-// Write ordinary records directly from their dictionaries. Return false before
-// writing anything for values that need the Python compatibility methods.
+fn plain_attributes(state: &Bound<'_, PyDict>) -> Option<String> {
+    let attrs = state
+        .get_item(pyo3::intern!(state.py(), "attributes"))
+        .ok()??;
+    let attrs = attrs.cast_exact::<PyDict>().ok()?;
+    let mut rendered_attrs = String::new();
+    for (key, value) in attrs.iter() {
+        let key = key.cast_exact::<PyString>().ok()?.to_str().ok()?;
+        if !rendered_attrs.is_empty() {
+            rendered_attrs.push_str(", ");
+        } else {
+            rendered_attrs.push_str(" [");
+        }
+        rendered_attrs.push_str(key);
+        if !value.is_none() {
+            let value = value.cast_exact::<PyString>().ok()?.to_str().ok()?;
+            rendered_attrs.push('=');
+            rendered_attrs.push_str(&quote_attr(value.to_owned()));
+        }
+    }
+    if !rendered_attrs.is_empty() {
+        rendered_attrs.push(']');
+    }
+    Some(rendered_attrs)
+}
+
+// Write ordinary records directly from their dictionaries. Leave the output
+// untouched for values that require the Python compatibility methods.
+fn write_plain_node(text: &mut String, obj: &Bound<'_, PyAny>, padding: &str) -> Option<()> {
+    let state = obj.cast_exact::<PyDict>().ok()?;
+    let name = state.get_item(pyo3::intern!(obj.py(), "name")).ok()??;
+    let name = name.cast_exact::<PyString>().ok()?.to_str().ok()?;
+    let attrs = plain_attributes(state)?;
+    let default = ["graph", "node", "edge"];
+    if !attrs.is_empty() || !default.contains(&name) {
+        text.push_str(padding);
+        if default.iter().any(|key| key.eq_ignore_ascii_case(name)) {
+            text.push_str(name);
+        } else {
+            text.push_str(&quote_id(name.to_owned(), Vec::new()));
+        }
+        text.push_str(&attrs);
+        text.push(';');
+    }
+    text.push('\n');
+    Some(())
+}
+
 fn write_plain_edge(
     text: &mut String,
     obj: &Bound<'_, PyAny>,
@@ -238,26 +295,7 @@ fn write_plain_edge(
     if source.contains(':') || destination.contains(':') {
         return None;
     }
-    let attrs = state.get_item(pyo3::intern!(py, "attributes")).ok()??;
-    let attrs = attrs.cast_exact::<PyDict>().ok()?;
-    let mut rendered_attrs = String::new();
-    for (key, value) in attrs.iter() {
-        let key = key.cast_exact::<PyString>().ok()?.to_str().ok()?;
-        if !rendered_attrs.is_empty() {
-            rendered_attrs.push_str(", ");
-        } else {
-            rendered_attrs.push_str(" [");
-        }
-        rendered_attrs.push_str(key);
-        if !value.is_none() {
-            let value = value.cast_exact::<PyString>().ok()?.to_str().ok()?;
-            rendered_attrs.push('=');
-            rendered_attrs.push_str(&quote_attr(value.to_owned()));
-        }
-    }
-    if !rendered_attrs.is_empty() {
-        rendered_attrs.push(']');
-    }
+    let rendered_attrs = plain_attributes(state)?;
     text.push_str(padding);
     for (index, endpoint) in [source, destination].into_iter().enumerate() {
         if index == 1 {
@@ -337,14 +375,15 @@ pub fn graph_text(
         .call_method0("get_suppress_disconnected")?
         .is_truthy()?;
     let simplify = graph.call_method0("get_simplify")?.is_truthy()?;
-    let plain_edges = !simplify
+    let plain_indent = indent.is_exact_instance_of::<PyString>()
+        || indent.is_exact_instance_of::<pyo3::types::PyInt>()
+        || indent.is_exact_instance_of::<pyo3::types::PyFloat>()
+        || indent.is_exact_instance_of::<pyo3::types::PyBool>();
+    let plain_edges = plain_indent
+        && !simplify
         && parent.is(graph)
         && (graph.get_type().is(&classes.getattr("Dot")?)
-            || graph.get_type().is(&classes.getattr("Graph")?))
-        && (indent.is_exact_instance_of::<PyString>()
-            || indent.is_exact_instance_of::<pyo3::types::PyInt>()
-            || indent.is_exact_instance_of::<pyo3::types::PyFloat>()
-            || indent.is_exact_instance_of::<pyo3::types::PyBool>());
+            || graph.get_type().is(&classes.getattr("Graph")?));
     let edge_padding = if plain_edges {
         edge.call_method1("get_indent", (indent, level + 1))?
             .extract::<String>()?
@@ -355,6 +394,8 @@ pub fn graph_text(
     let endpoints = PySet::empty(py)?;
     let seen_edges = PySet::empty(py)?;
     let mut children = Vec::new();
+    let sequence_key = pyo3::intern!(py, "sequence");
+    let mut node_padding = None;
     for group in ["edges", "nodes", "subgraphs"] {
         let buckets = state.get_item(group)?.cast_into::<PyDict>()?;
         for (_, entries) in buckets.iter() {
@@ -365,7 +406,7 @@ pub fn graph_text(
                         endpoints.add(point?)?;
                     }
                 }
-                children.push((obj.get_item("sequence")?.extract::<i64>()?, obj));
+                children.push((obj.get_item(sequence_key)?.extract::<i64>()?, obj));
             }
         }
     }
@@ -379,6 +420,19 @@ pub fn graph_text(
             && write_plain_edge(&mut text, &obj, graph, &edge_padding, operator).is_some()
         {
             continue;
+        }
+        if kind == "node" && plain_indent && !suppress {
+            if node_padding.is_none() {
+                node_padding = Some(
+                    node.call_method1("get_indent", (indent, level + 1))?
+                        .extract::<String>()?,
+                );
+            }
+            if let Some(padding) = &node_padding {
+                if write_plain_node(&mut text, &obj, padding).is_some() {
+                    continue;
+                }
+            }
         }
         kwargs.set_item("obj_dict", obj)?;
         let class = match kind {

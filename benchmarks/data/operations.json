@@ -7,55 +7,55 @@
     "pydot_rs": "0.2.0",
     "graphviz": "dot - graphviz version 2.42.4 (0)"
   },
-  "samples": 31,
+  "samples": 21,
   "warmups": 2,
   "results": [
     {
       "operation": "graph_from_dot_data",
       "workload": "500 labeled edges",
-      "python_ms": 465.440479,
-      "rust_ms": 1.6505,
-      "speedup": 281.99968433807936,
+      "python_ms": 501.175088,
+      "rust_ms": 0.623087,
+      "speedup": 804.3420710109505,
       "output_equal": true
     },
     {
       "operation": "graph_from_edges",
       "workload": "500 endpoint pairs",
-      "python_ms": 0.768966,
-      "rust_ms": 0.29944,
-      "speedup": 2.568013625434144,
+      "python_ms": 0.764699,
+      "rust_ms": 0.29938,
+      "speedup": 2.554275502705592,
       "output_equal": true
     },
     {
       "operation": "Graph.add_edge",
       "workload": "500 prebuilt Edge objects",
-      "python_ms": 0.357888,
-      "rust_ms": 0.317497,
-      "speedup": 1.1272169500814182,
+      "python_ms": 0.353201,
+      "rust_ms": 0.315915,
+      "speedup": 1.118025418229587,
       "output_equal": true
     },
     {
       "operation": "graph_from_adjacency_matrix",
       "workload": "80 \u00d7 80 directed matrix",
-      "python_ms": 0.215855,
-      "rust_ms": 0.129534,
-      "speedup": 1.6663964673367608,
+      "python_ms": 0.216715,
+      "rust_ms": 0.130696,
+      "speedup": 1.658160923058089,
       "output_equal": true
     },
     {
       "operation": "Graph.to_string",
       "workload": "500-edge graph",
-      "python_ms": 1.958725,
-      "rust_ms": 0.168623,
-      "speedup": 11.61600137585027,
+      "python_ms": 1.90968,
+      "rust_ms": 0.150115,
+      "speedup": 12.721446890717118,
       "output_equal": true
     },
     {
       "operation": "Dot.create(svg)",
       "workload": "60-edge graph, Graphviz subprocess",
-      "python_ms": 16.014251,
-      "rust_ms": 15.787701,
-      "speedup": 1.014349777716211,
+      "python_ms": 16.118185,
+      "rust_ms": 15.977926,
+      "speedup": 1.0087782982597366,
       "output_equal": true
     }
   ]

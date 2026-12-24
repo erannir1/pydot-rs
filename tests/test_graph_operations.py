@@ -105,6 +105,21 @@ class GraphOperationsTest(unittest.TestCase):
             "  digraph G {\n" + "".join(edge.to_string(2, 2) + "\n" for edge in edges) + "  }\n",
         )
 
+    def test_direct_serialization_matches_individual_nodes(self):
+        graph = dot.Dot()
+        nodes = [
+            dot.Node("node"),
+            dot.Node("GRAPH", color="orange"),
+            dot.Node("two words", label="", empty=None),
+            dot.Node("custom", width=2.5),
+        ]
+        for node in nodes:
+            graph.add_node(node)
+        self.assertEqual(
+            graph.to_string(indent=2),
+            "digraph G {\n" + "".join(node.to_string(2, 1) + "\n" for node in nodes) + "}\n",
+        )
+
     def test_file_round_trip(self):
         graph = dot.Dot("app")
         graph.add_edge(dot.Edge("login", "home"))

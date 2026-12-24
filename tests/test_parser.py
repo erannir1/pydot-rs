@@ -38,6 +38,25 @@ class ParserTest(unittest.TestCase):
         self.assertEqual(graph.get_node("a")[0].get("name"), "caption")
         self.assertEqual(graph.get_edges()[0].get("src"), "label")
 
+    def test_native_records_share_graph_state_but_keep_edge_attributes_separate(self):
+        [graph] = dot.graph_from_dot_data(
+            'digraph g { start:p [label="from"]; start -> a -> b [label="old", label="new"];'
+            ' subgraph cluster_1 { a; b; a -> b; } }'
+        )
+        [start] = graph.get_node("start")
+        first, second = graph.get_edges()
+        [cluster] = graph.get_subgraph("cluster_1")
+        self.assertEqual(start.get_port(), ":p")
+        self.assertEqual([start.get_sequence(), first.get_sequence(), second.get_sequence(),
+                          cluster.get_sequence()], [1, 2, 3, 4])
+        self.assertIs(first.get_parent_graph(), graph)
+        self.assertIs(cluster.get_edges()[0].get_parent_graph(), graph)
+        first.set_label("changed")
+        self.assertEqual(graph.get_edge("start", "a")[0].get_label(), "changed")
+        self.assertEqual(second.get_label(), '"new"')
+        graph.add_node(dot.Node("later"))
+        self.assertEqual(graph.get_node("later")[0].get_sequence(), 5)
+
     def test_incomplete_graph_returns_none(self):
         self.assertIsNone(dot.graph_from_dot_data("digraph g { a -> b"))
 

@@ -1,6 +1,8 @@
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::PyList;
+use pyo3::types::{PyDict, PyString, PyTuple};
+
+use crate::model::{edge_record, insert_edge_record};
 
 type Attr = (String, Option<String>);
 type Attrs = Vec<Attr>;
@@ -322,29 +324,106 @@ impl Parser {
     }
 }
 
-type Plan = (String, bool, bool, Py<PyList>);
+fn attribute_dict<'py>(py: Python<'py>, attrs: &Attrs) -> PyResult<Bound<'py, PyDict>> {
+    let data = PyDict::new(py);
+    for (key, value) in attrs {
+        data.set_item(key, value)?;
+    }
+    Ok(data)
+}
 
-impl Body {
-    fn plan(self, py: Python<'_>) -> PyResult<(String, bool, Py<PyList>)> {
-        let statements = PyList::empty(py);
-        for statement in self.statements {
+struct GraphBuilder<'py> {
+    parent: &'py Bound<'py, PyAny>,
+    subgraph: &'py Bound<'py, PyAny>,
+    frozen_dict: &'py Bound<'py, PyAny>,
+}
+
+impl<'py> GraphBuilder<'py> {
+    fn subgraph_state(&self, body: Body) -> PyResult<Bound<'py, PyDict>> {
+        let py = self.parent.py();
+        let graph = self.subgraph.call1((body.name,))?;
+        let state = graph
+            .getattr(pyo3::intern!(py, "obj_dict"))?
+            .cast_into::<PyDict>()?;
+        state.set_item(pyo3::intern!(py, "parent_graph"), self.parent)?;
+        state.set_item(pyo3::intern!(py, "show_keyword"), body.keyword)?;
+        self.populate(&state, body.statements)?;
+        Ok(state)
+    }
+
+    fn populate(&self, state: &Bound<'py, PyDict>, statements: Vec<Statement>) -> PyResult<()> {
+        let py = state.py();
+        let attrs_key = pyo3::intern!(py, "attributes");
+        let name_key = pyo3::intern!(py, "name");
+        let sequence_key = pyo3::intern!(py, "sequence");
+        let state = state.as_any();
+        let attributes = state.get_item(attrs_key)?.cast_into::<PyDict>()?;
+        let nodes = state
+            .get_item(pyo3::intern!(py, "nodes"))?
+            .cast_into::<PyDict>()?;
+        let edges = state
+            .get_item(pyo3::intern!(py, "edges"))?
+            .cast_into::<PyDict>()?;
+        let subgraphs = state
+            .get_item(pyo3::intern!(py, "subgraphs"))?
+            .cast_into::<PyDict>()?;
+        let mut sequence = 1usize;
+        for statement in statements {
             match statement {
-                Statement::Attr((key, value)) => statements.append(("attr", key, value))?,
-                Statement::Node(name, attrs) => statements.append(("node", name, attrs))?,
-                Statement::Edge(points, attrs) => {
-                    let endpoints = PyList::empty(py);
-                    for point in points {
-                        match point {
-                            Endpoint::Node(name) => endpoints.append(name)?,
-                            Endpoint::Subgraph(body) => endpoints.append(body.plan(py)?)?,
+                Statement::Attr((key, value)) => attributes.set_item(key, value)?,
+                Statement::Node(name, attrs) => {
+                    let (node_name, port) = match name.find(':') {
+                        Some(index)
+                            if !name.starts_with('"') && index > 0 && index + 1 < name.len() =>
+                        {
+                            (&name[..index], Some(&name[index..]))
                         }
-                    }
-                    statements.append(("edge", endpoints, attrs))?;
+                        _ => (name.as_str(), None),
+                    };
+                    let node_name = PyString::new(py, node_name);
+                    let node = PyDict::new(py);
+                    node.set_item(attrs_key, attribute_dict(py, &attrs)?)?;
+                    node.set_item(pyo3::intern!(py, "type"), pyo3::intern!(py, "node"))?;
+                    node.set_item(pyo3::intern!(py, "parent_graph"), self.parent)?;
+                    node.set_item(sequence_key, sequence)?;
+                    node.set_item(name_key, &node_name)?;
+                    node.set_item(pyo3::intern!(py, "port"), port)?;
+                    insert_edge_record(&nodes, node_name.as_any(), node.as_any())?;
+                    sequence += 1;
                 }
-                Statement::Subgraph(body) => statements.append(("subgraph", body.plan(py)?))?,
+                Statement::Edge(points, attrs) => {
+                    let mut endpoints = Vec::with_capacity(points.len());
+                    for point in points {
+                        endpoints.push(match point {
+                            Endpoint::Node(name) => PyString::new(py, &name).into_any(),
+                            Endpoint::Subgraph(body) => {
+                                self.frozen_dict.call1((self.subgraph_state(body)?,))?
+                            }
+                        });
+                    }
+                    let attrs = attribute_dict(py, &attrs)?;
+                    for (index, pair) in endpoints.windows(2).enumerate() {
+                        let points = PyTuple::new(py, pair)?;
+                        let attrs = if index + 2 == endpoints.len() {
+                            attrs.clone()
+                        } else {
+                            attrs.copy()?
+                        };
+                        let edge = edge_record(&points, &attrs, self.parent, sequence)?;
+                        insert_edge_record(&edges, points.as_any(), edge.as_any())?;
+                        sequence += 1;
+                    }
+                }
+                Statement::Subgraph(body) => {
+                    let subgraph = self.subgraph_state(body)?;
+                    subgraph.set_item(sequence_key, sequence)?;
+                    let name = subgraph.as_any().get_item(name_key)?;
+                    insert_edge_record(&subgraphs, &name, subgraph.as_any())?;
+                    sequence += 1;
+                }
             }
         }
-        Ok((self.name, self.keyword, statements.unbind()))
+        state.set_item(pyo3::intern!(py, "current_child_sequence"), sequence)
     }
 }
 
@@ -355,7 +434,7 @@ pub fn parse(
     source: &str,
     strict_input: bool,
     max_bytes: Option<usize>,
-) -> PyResult<Option<Vec<Plan>>> {
+) -> PyResult<Option<Vec<Py<PyAny>>>> {
     if max_bytes.is_some_and(|limit| source.len() > limit) {
         return Err(PyValueError::new_err("DOT input exceeds max_bytes."));
     }
@@ -379,11 +458,29 @@ pub fn parse(
     let Some(graphs) = graphs else {
         return Ok(None);
     };
+    let classes = py.import("pydot_rust.core")?;
+    let dot = classes.getattr("Dot")?;
+    let subgraph = classes.getattr("Subgraph")?;
+    let frozen_dict = classes.getattr("FrozenDict")?;
     graphs
         .into_iter()
         .map(|graph| {
-            let (name, _, statements) = graph.body.plan(py)?;
-            Ok((name, graph.directed, graph.strict, statements))
+            let parent = dot.call1((
+                graph.body.name,
+                py.None(),
+                if graph.directed { "digraph" } else { "graph" },
+                graph.strict,
+            ))?;
+            let state = parent
+                .getattr(pyo3::intern!(py, "obj_dict"))?
+                .cast_into::<PyDict>()?;
+            GraphBuilder {
+                parent: &parent,
+                subgraph: &subgraph,
+                frozen_dict: &frozen_dict,
+            }
+            .populate(&state, graph.body.statements)?;
+            Ok(parent.unbind())
         })
         .collect::<PyResult<Vec<_>>>()
         .map(Some)
