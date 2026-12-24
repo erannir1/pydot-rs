@@ -45,6 +45,13 @@ jobs:
         run: |
           python -m pip install --no-index --only-binary=:all: --find-links dist pydot-rust
           python scripts/smoke_wheel.py --version "$GITHUB_REF_NAME"
+      - name: Run the macOS tests with Graphviz
+        if: runner.os == 'macOS' && matrix.python == '3.12'
+        run: |
+          if ! command -v dot >/dev/null; then brew install graphviz; fi
+          dot -V
+          python scripts/smoke_wheel.py --render
+          python -m unittest discover -s tests -v
       - uses: actions/upload-artifact@v4
         with:
           name: wheel-${{ matrix.os }}-${{ matrix.python }}

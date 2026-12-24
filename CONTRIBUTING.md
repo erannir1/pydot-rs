@@ -39,8 +39,9 @@ in your pull request.
 ## Submit a change
 
 Open a branch with one focused change, link the issue in your pull request,
-and include the tests you ran. The **CI passed** check reports the result
-across Linux, macOS, and Windows.
+and include the tests you ran. The **CI passed** check covers Linux and
+Windows. The release workflow runs the project tests with Graphviz on
+both macOS architectures and smoke-tests each wheel before publication.
 
 Report bugs with a small DOT or Python example and the Python, pydot-rs, and
 Graphviz versions. For private security reports, follow [SECURITY.md](SECURITY.md).

@@ -25,7 +25,6 @@ jobs:
         include:
           - { os: ubuntu-24.04, python: '3.9' }
           - { os: ubuntu-24.04, python: '3.14', upstream: true }
-          - { os: macos-15-intel, python: '3.12' }
           - { os: windows-2022, python: '3.12' }
     steps:
       - uses: actions/checkout@v4
@@ -40,9 +39,6 @@ jobs:
       - name: Install Graphviz on Linux
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y graphviz
-      - name: Install Graphviz on macOS
-        if: runner.os == 'macOS'
-        run: brew install graphviz
       - name: Install Graphviz on Windows
         if: runner.os == 'Windows'
         shell: pwsh
