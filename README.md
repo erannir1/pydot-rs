@@ -10,11 +10,11 @@ image formats.
 
 ## Install
 
-Use Python 3.9 or later. Once the package is available on PyPI, install a wheel
-with:
+Use Python 3.9 or later. The package is published as `pydot-rust` on
+[PyPI](https://pypi.org/project/pydot-rust/).
 
 ```bash
-python -m pip install --only-binary=:all: pydot-rust
+python -m pip install pydot-rust
 ```
 
 Wheels are also available from published [GitHub releases](https://github.com/erannir1/pydot-rs/releases).
@@ -39,13 +39,13 @@ file, styling graphs, and handling parser errors.
 
 ## Performance
 
-On the recorded Linux benchmark, parsing a synthetic graph with 500 labeled
-edges took **0.624 ms**, versus **496.604 ms** with PyDOT 4.0.1
-(**795.55×** on that input). The timing includes the creation of the Python
-graph objects. SVG rendering on five real graphs was **1.01–1.05×** as fast
-because Graphviz performs the layout. The [full benchmarks](docs/benchmarks.md)
-include slower operations, the source inputs, and the commands to reproduce
-the results.
+In the recorded Linux benchmark, parsing a synthetic DOT graph with 500 labeled
+edges took **0.600 ms** with pydot-rs 0.2.0 and **473.043 ms** with PyDOT 4.0.1,
+a **788.35×** speedup on that input. The timing includes creating the Python
+graph objects. Serializing the 500-edge graph to DOT was **12.42×** as fast.
+SVG rendering on five real graphs was **1.01–1.05×** as fast, with Graphviz
+performing the layout. The [full benchmarks](docs/benchmarks.md) include the
+per-operation timings, source inputs, and commands to reproduce the results.
 
 ## Project links
 
