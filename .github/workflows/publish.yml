@@ -1,6 +1,9 @@
 name: Publish to PyPI
 
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish.yml']
   workflow_run:
     workflows: [GitHub release]
     types: [completed]
@@ -26,6 +29,8 @@ jobs:
     # Only the initial tagged release is eligible for automatic publishing.
     if: >-
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+       startsWith(github.event.head_commit.message, 'Publish the completed v0.2.0 release to PyPI')) ||
       (github.event_name == 'workflow_run' &&
        github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.head_repository.full_name == github.repository &&
@@ -33,7 +38,9 @@ jobs:
        ((github.event.workflow_run.head_branch == 'v0.2.0' &&
          github.event.workflow_run.head_sha == '5282dc5dd9f05dc9e09e2848632a3a0d06085181') ||
         (github.event.workflow_run.head_branch == 'release-retry-v0.2.0' &&
-         github.event.workflow_run.head_sha == 'd5fcf14b0e1f2292900064ee1b0383f77ea3cd58')))
+         github.event.workflow_run.head_sha == 'd5fcf14b0e1f2292900064ee1b0383f77ea3cd58') ||
+        (github.event.workflow_run.head_branch == 'release-intel-v0.2.0' &&
+         github.event.workflow_run.head_sha == '5c8f6efeae6c6579dcd6c7478a5b85187daaa594')))
     runs-on: ubuntu-24.04
     environment:
       name: pypi
@@ -51,7 +58,34 @@ jobs:
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.whl' --pattern '*.tar.gz' --dir dist
           compgen -G 'dist/*.whl' >/dev/null
           compgen -G 'dist/*.tar.gz' >/dev/null
+      - name: Verify files already uploaded for this version
+        run: |
+          python - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          from urllib.error import HTTPError
+          from urllib.request import urlopen
+
+          version = os.environ["RELEASE_TAG"].removeprefix("v")
+          try:
+              with urlopen(f"https://pypi.org/pypi/pydot-rust/{version}/json", timeout=15) as response:
+                  published = json.load(response)["urls"]
+          except HTTPError as exc:
+              if exc.code != 404:
+                  raise
+              published = []
+          distributions = {file.name: file for file in Path("dist").iterdir()}
+          for entry in published:
+              filename = entry["filename"]
+              file = distributions.get(filename)
+              if file is None or hashlib.sha256(file.read_bytes()).hexdigest() != entry["digests"]["sha256"]:
+                  raise SystemExit(f"Existing PyPI file does not match the GitHub release: {filename}")
+          PY
       - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          skip-existing: true
 
   verify:
     name: Verify installation from PyPI
