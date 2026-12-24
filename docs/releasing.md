@@ -6,6 +6,9 @@
    release workflow builds wheels for CPython 3.9–3.14 on Linux x86-64, macOS
    Apple Silicon and Intel, and Windows x86-64. It installs each wheel, runs the
    smoke test, checks the source distribution, and attaches them to the release.
+   macOS uses one runner per architecture to build and test all six versions.
+   To restart a release from its existing tag, manually run **GitHub release**
+   from `main` with that tag as `release_tag`.
 3. Once per project, configure PyPI Trusted Publishing. For the first upload
    create a [pending publisher](https://pypi.org/manage/account/publishing/).
    Use project `pydot-rust`, owner `erannir1`, repository `pydot-rs`,
