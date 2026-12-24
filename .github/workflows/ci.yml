@@ -25,7 +25,7 @@ jobs:
         include:
           - { os: ubuntu-24.04, python: '3.9' }
           - { os: ubuntu-24.04, python: '3.14', upstream: true }
-          - { os: macos-26, python: '3.12' }
+          - { os: macos-15-intel, python: '3.12' }
           - { os: windows-2022, python: '3.12' }
     steps:
       - uses: actions/checkout@v4
