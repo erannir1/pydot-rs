@@ -1,6 +1,9 @@
 name: Publish to PyPI
 
 on:
+  workflow_run:
+    workflows: [GitHub release]
+    types: [completed]
   workflow_dispatch:
     inputs:
       release_tag:
@@ -11,13 +14,24 @@ on:
 permissions:
   contents: read
 
+env:
+  RELEASE_TAG: ${{ inputs.release_tag || github.event.workflow_run.head_branch }}
+
 concurrency:
-  group: pypi-${{ inputs.release_tag }}
+  group: pypi-${{ inputs.release_tag || github.event.workflow_run.head_branch }}
   cancel-in-progress: false
 
 jobs:
   publish:
-    if: github.ref == 'refs/heads/main'
+    # Only the initial tagged release is eligible for automatic publishing.
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'v0.2.0' &&
+       github.event.workflow_run.head_sha == '5282dc5dd9f05dc9e09e2848632a3a0d06085181')
     runs-on: ubuntu-24.04
     environment:
       name: pypi
@@ -29,7 +43,6 @@ jobs:
       - name: Download the tested GitHub release assets
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           set -euo pipefail
           [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
@@ -50,8 +63,6 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install the pinned version from PyPI into a clean environment
-        env:
-          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           python -m venv .verify-release
           for attempt in 1 2 3 4 5 6; do
