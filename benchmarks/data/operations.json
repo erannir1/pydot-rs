@@ -1,0 +1,62 @@
+{
+  "environment": {
+    "platform": "Linux x86_64",
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "python": "3.12.16",
+    "pydot": "4.0.1",
+    "pydot_rs": "0.2.0",
+    "graphviz": "dot - graphviz version 2.42.4 (0)"
+  },
+  "samples": 9,
+  "warmups": 2,
+  "results": [
+    {
+      "operation": "graph_from_dot_data",
+      "workload": "500 labeled edges",
+      "python_ms": 497.477172,
+      "rust_ms": 2.275165,
+      "speedup": 218.65542587021162,
+      "output_equal": true
+    },
+    {
+      "operation": "graph_from_edges",
+      "workload": "500 endpoint pairs",
+      "python_ms": 0.766702,
+      "rust_ms": 1.432112,
+      "speedup": 0.5353645524931011,
+      "output_equal": true
+    },
+    {
+      "operation": "Graph.add_edge",
+      "workload": "500 prebuilt Edge objects",
+      "python_ms": 0.384958,
+      "rust_ms": 0.816837,
+      "speedup": 0.4712788475546529,
+      "output_equal": true
+    },
+    {
+      "operation": "graph_from_adjacency_matrix",
+      "workload": "80 \u00d7 80 directed matrix",
+      "python_ms": 0.21299,
+      "rust_ms": 0.326901,
+      "speedup": 0.6515428218329097,
+      "output_equal": true
+    },
+    {
+      "operation": "Graph.to_string",
+      "workload": "500-edge graph",
+      "python_ms": 1.877761,
+      "rust_ms": 2.097402,
+      "speedup": 0.8952794933923014,
+      "output_equal": true
+    },
+    {
+      "operation": "Dot.create(svg)",
+      "workload": "60-edge graph, Graphviz subprocess",
+      "python_ms": 16.601876,
+      "rust_ms": 20.818032,
+      "speedup": 0.7974757652404416,
+      "output_equal": true
+    }
+  ]
+}

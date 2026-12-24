@@ -1,3 +1,4 @@
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyList;
 
@@ -129,12 +130,15 @@ impl<'a> Lexer<'a> {
         Ok(Some(token))
     }
 
-    fn tokenize(mut self) -> Vec<Token> {
+    fn tokenize(mut self) -> (Vec<Token>, bool) {
         let mut tokens = Vec::new();
-        while let Ok(Some(token)) = self.token() {
-            tokens.push(token);
+        loop {
+            match self.token() {
+                Ok(Some(token)) => tokens.push(token),
+                Ok(None) => return (tokens, true),
+                Err(()) => return (tokens, false),
+            }
         }
-        tokens
     }
 }
 
@@ -345,21 +349,36 @@ impl Body {
 }
 
 #[pyfunction]
-pub fn parse(py: Python<'_>, source: &str) -> PyResult<Option<Vec<Plan>>> {
-    let graphs = py.detach(|| {
-        let mut parser = Parser {
-            tokens: Lexer::new(source).tokenize(),
-            pos: 0,
-        };
-        let mut graphs = Vec::new();
-        while let Ok(graph) = parser.graph() {
-            graphs.push(graph);
-        }
-        graphs
-    });
-    if graphs.is_empty() {
-        return Ok(None);
+#[pyo3(signature = (source, *, strict_input=false, max_bytes=None))]
+pub fn parse(
+    py: Python<'_>,
+    source: &str,
+    strict_input: bool,
+    max_bytes: Option<usize>,
+) -> PyResult<Option<Vec<Plan>>> {
+    if max_bytes.is_some_and(|limit| source.len() > limit) {
+        return Err(PyValueError::new_err("DOT input exceeds max_bytes."));
     }
+
+    let graphs = py.detach(|| {
+        let (tokens, complete) = Lexer::new(source).tokenize();
+        if strict_input && !complete {
+            return None;
+        }
+        let mut parser = Parser { tokens, pos: 0 };
+        let mut graphs = Vec::new();
+        while parser.pos < parser.tokens.len() {
+            match parser.graph() {
+                Ok(graph) => graphs.push(graph),
+                Err(()) if strict_input => return None,
+                Err(()) => break,
+            }
+        }
+        (!graphs.is_empty()).then_some(graphs)
+    });
+    let Some(graphs) = graphs else {
+        return Ok(None);
+    };
     graphs
         .into_iter()
         .map(|graph| {
@@ -386,10 +405,11 @@ pub fn html_fragment(source: &str, start: usize) -> Option<(usize, String)> {
 
 #[pyfunction]
 pub fn attr_fragment(source: &str, default: bool, parse_all: bool) -> Option<(String, Attrs)> {
-    let mut parser = Parser {
-        tokens: Lexer::new(source).tokenize(),
-        pos: 0,
-    };
+    let (tokens, complete) = Lexer::new(source).tokenize();
+    if parse_all && !complete {
+        return None;
+    }
+    let mut parser = Parser { tokens, pos: 0 };
     let name = if default {
         ["graph", "node", "edge"]
             .into_iter()

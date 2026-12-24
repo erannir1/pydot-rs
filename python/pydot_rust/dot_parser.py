@@ -43,9 +43,9 @@ def _populate(graph, statements):
                 graph.add_edge(edge)
 
 
-def parse_dot_data(source):
+def parse_dot_data(source, *, strict_input=False, max_bytes=None):
     """Read DOT text using the thread-safe Rust parser."""
-    plans = _native.parse(source)
+    plans = _native.parse(source, strict_input=strict_input, max_bytes=max_bytes)
     if plans is None:
         return None
 

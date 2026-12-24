@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import errno
+import io
 import logging
 import os
 import re
@@ -327,10 +328,18 @@ def quote_attr_if_necessary(s: str) -> str:
     return _native.quote_attr(s)
 
 
-def graph_from_dot_data(s: str) -> list[Dot] | None:
+def _validate_dot_budget(max_bytes: int) -> None:
+    if not isinstance(max_bytes, int) or not 0 <= max_bytes <= sys.maxsize:
+        raise ValueError("max_bytes must be a non-negative integer no larger than sys.maxsize.")
+
+
+def graph_from_dot_data(
+    s: str, *, strict_input: bool = False, max_bytes: int | None = None
+) -> list[Dot] | None:
     """Load graphs from DOT description in string `s`.
 
-    DOT parsing runs in the native extension.
+    With strict_input, malformed trailing input causes the whole parse to
+    return None. Set max_bytes to cap the UTF-8 size before tokenization.
 
     @param s: string in [DOT language](
         https://en.wikipedia.org/wiki/DOT_(graph_description_language))
@@ -340,11 +349,17 @@ def graph_from_dot_data(s: str) -> list[Dot] | None:
     """
     from .dot_parser import parse_dot_data
 
-    return parse_dot_data(s)
+    if max_bytes is not None:
+        _validate_dot_budget(max_bytes)
+    return parse_dot_data(s, strict_input=strict_input, max_bytes=max_bytes)
 
 
 def graph_from_dot_file(
-    path: str | bytes, encoding: str | None = None
+    path: str | bytes,
+    encoding: str | None = None,
+    *,
+    strict_input: bool = False,
+    max_bytes: int | None = None,
 ) -> list[Dot] | None:
     """Load graphs from DOT file at `path`.
 
@@ -353,14 +368,24 @@ def graph_from_dot_file(
     @param path: to DOT file
     @param encoding: as passed to `io.open`.
         For example, `'utf-8'`.
+    @param strict_input: require the entire input to parse successfully.
+    @param max_bytes: cap both file size and decoded UTF-8 size.
 
     @return: Graphs that result from parsing.
     @rtype: `list` of `pydot.Dot`
     """
-    with open(path, encoding=encoding) as f:
-        s = f.read()
-    graphs = graph_from_dot_data(s)
-    return graphs
+    if max_bytes is None:
+        with open(path, encoding=encoding) as f:
+            source = f.read()
+    else:
+        _validate_dot_budget(max_bytes)
+        with open(path, "rb") as f:
+            data = f.read(min(max_bytes + 1, sys.maxsize))
+        if len(data) > max_bytes:
+            raise ValueError("DOT file exceeds max_bytes.")
+        with io.TextIOWrapper(io.BytesIO(data), encoding=encoding) as f:
+            source = f.read()
+    return graph_from_dot_data(source, strict_input=strict_input, max_bytes=max_bytes)
 
 
 def graph_from_edges(
