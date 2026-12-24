@@ -8,7 +8,6 @@ from time import perf_counter
 
 import pydot
 import pydot_rust
-from pydot_rust import _native
 
 
 def timed(parser, source):
@@ -42,7 +41,6 @@ def compare(label, source, repetitions):
     ]:
         raise ValueError(f"{label}: parsers produced different DOT output.")
     edges = edge_count(reference_graphs)
-    route = "Rust" if _native.parse(source) is not None else "Python fallback"
     del reference_graphs, candidate_graphs
 
     parsers = (reference, candidate)
@@ -53,7 +51,7 @@ def compare(label, source, repetitions):
             samples[parser].append(timed(parser, source))
     reference_ms = 1000 * median(samples[reference])
     candidate_ms = 1000 * median(samples[candidate])
-    return edges, route, reference_ms, candidate_ms
+    return edges, reference_ms, candidate_ms
 
 
 def main():
@@ -77,18 +75,18 @@ def main():
 
     print(f"Python {platform.python_version()}, pydot {pydot.__version__}")
     print(f"Median of {args.repeat} runs, including creation of pydot objects.")
-    print("| Input | Bytes | Edges | pydot (ms) | pydot-rs (ms) | Speedup | Route |")
-    print("| --- | ---: | ---: | ---: | ---: | ---: | --- |")
+    print("| Input | Bytes | Edges | pydot (ms) | pydot-rs (ms) | Speedup |")
+    print("| --- | ---: | ---: | ---: | ---: | ---: |")
     for label, data in cases:
         try:
-            edges, route, reference_ms, candidate_ms = compare(
+            edges, reference_ms, candidate_ms = compare(
                 label, data.decode("utf-8"), args.repeat
             )
         except (UnicodeDecodeError, ValueError) as error:
             parser.exit(status=1, message=f"{error}\n")
         print(
             f"| {label} | {len(data):,} | {edges:,} | {reference_ms:.3f} |"
-            f" {candidate_ms:.3f} | {reference_ms / candidate_ms:.2f}x | {route} |",
+            f" {candidate_ms:.3f} | {reference_ms / candidate_ms:.2f}x |",
             flush=True,
         )
 

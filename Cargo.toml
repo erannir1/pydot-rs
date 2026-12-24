@@ -1,6 +1,6 @@
 [package]
 name = "pydot-rust"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "MIT"
 
@@ -9,5 +9,4 @@ name = "_native"
 crate-type = ["cdylib"]
 
 [dependencies]
-graphviz-rust = { version = "0.9.10", default-features = false }
-pyo3 = "0.27"
+pyo3 = "0.30.1"

@@ -4,13 +4,18 @@ build-backend = "maturin"
 
 [project]
 name = "pydot-rust"
-version = "0.1.0"
-description = "An experimental native DOT parser that returns pydot graphs"
+version = "0.2.0"
+description = "A Rust-backed implementation of the PyDOT API"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.9"
-dependencies = ["pydot==4.0.1"]
+dependencies = []
+
+[project.optional-dependencies]
+legacy-parser = ["pyparsing>=3.1"]
+benchmark = ["pydot==4.0.1"]
+test = ["pytest", "parameterized", "chardet", "pyparsing>=3.1"]
 
 [tool.maturin]
 python-source = "python"

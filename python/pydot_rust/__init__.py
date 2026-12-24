@@ -1,30 +1,15 @@
-"""Experimental DOT parsing for callers that use pydot graph objects."""
+"""Graphviz DOT compatibility API backed by pydot-rs."""
 
-import pydot
+import logging
 
-from . import _native
+__author__ = "Ero Carrera and Rust Migration contributors"
+__version__ = "0.2.0"
+__license__ = "MIT"
 
-__all__ = ["graph_from_dot_data"]
+_logger = logging.getLogger("pydot")
+_logger.debug("pydot initializing")
+_logger.debug("pydot %s", __version__)
 
-
-def graph_from_dot_data(source: str):
-    """Return pydot graphs, using its reference parser outside the native subset."""
-    if type(source) is not str:
-        return pydot.graph_from_dot_data(source)
-
-    parsed = _native.parse(source)
-    if parsed is None:
-        return pydot.graph_from_dot_data(source)
-
-    name, kind, attributes, elements = parsed
-    graph = pydot.Dot(name, graph_type=kind, strict=False)
-    graph.set_parent_graph(graph)
-    for key, value in attributes:
-        graph.set(key, value)
-    for start, end, element_attributes in elements:
-        kwargs = dict(element_attributes)
-        if end is None:
-            graph.add_node(pydot.Node(start, **kwargs))
-        else:
-            graph.add_edge(pydot.Edge(start, end, **kwargs))
-    return [graph]
+from .classes import FrozenDict
+from .core import *
+from .exceptions import Error, PydotException

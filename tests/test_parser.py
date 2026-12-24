@@ -1,45 +1,45 @@
+import sys
 import unittest
 from unittest.mock import patch
 
-import pydot
-import pydot_rust
+import pydot_rust as dot
 
 
 class ParserTest(unittest.TestCase):
-    def test_native_graphs_serialize_like_pydot(self):
-        cases = [
-            'digraph app { login -> home; home [label="Home"]; login; }',
-            'graph g { label="Example"; a -- b [color=blue]; a [shape=box]; }',
-            'digraph "My graph" { "first page" -> "last page" [label="go now"]; }',
-            'digraph g { a [label=old, label=new]; a -> b; a -> b [color=red]; }',
-            'graph g { a -- b; b -- a; b; b [label="there"]; }',
-            'digraph g {}',
-        ]
-        for source in cases:
-            with self.subTest(source=source):
-                expected = pydot.graph_from_dot_data(source)[0].to_string()
-                with patch.object(pydot, "graph_from_dot_data", side_effect=AssertionError("fallback")):
-                    [graph] = pydot_rust.graph_from_dot_data(source)
-                self.assertIsInstance(graph, pydot.Dot)
-                self.assertEqual(graph.to_string(), expected)
+    def test_read_and_edit_without_the_reference_package(self):
+        with patch.dict(sys.modules, {"pydot": None}):
+            [graph] = dot.graph_from_dot_data('digraph app { login -> home; home [label="Home"]; }')
+            self.assertIsInstance(graph, dot.Dot)
+            graph.get_node("home")[0].set_label("Welcome")
+            graph.add_edge(dot.Edge("home", "logout"))
+            self.assertEqual(
+                graph.to_string(),
+                'digraph app {\nlogin -> home;\nhome [label=Welcome];\nhome -> logout;\n}\n',
+            )
 
-    def test_unsupported_inputs_use_the_reference_parser(self):
-        cases = [
-            'strict digraph g { a -> b; }',
-            'digraph g { a -> b -> c; }',
-            'digraph g { subgraph cluster_x { a; } }',
-            'digraph g { a:out -> b:in; }',
-            'digraph g { node [shape=box]; a; }',
-            'digraph first { a; } digraph second { b; }',
-            'digraph g { a -> b; // comment\n }',
-            'digraph g { a [label="first" + "second"]; }',
-            'digraph g { a ->',
-        ]
-        for source in cases:
-            with self.subTest(source=source):
-                with patch.object(pydot, "graph_from_dot_data") as fallback:
-                    self.assertIs(pydot_rust.graph_from_dot_data(source), fallback.return_value)
-                    fallback.assert_called_once_with(source)
+    def test_load_multiple_graphs_with_defaults_and_endpoint_groups(self):
+        src = """
+            strict digraph app {
+                node [shape=box];
+                subgraph group { a -> b [weight=-2.5] }
+                start -> { a; b; } -> end;
+            }
+            graph other { x:p:n -- y; }
+        """
+        first, second = dot.graph_from_dot_data(src)
+        self.assertTrue(first.get_strict())
+        self.assertEqual(first.get_node_defaults(), [{"shape": "box"}])
+        self.assertEqual(first.get_subgraph("group")[0].get_edges()[0].get("weight"), "-2.5")
+        self.assertEqual(len(first.get_edges()), 2)
+        self.assertEqual(second.get_edges()[0].get_source(), "x:p:n")
+
+    def test_attributes_are_data_not_constructor_arguments(self):
+        [graph] = dot.graph_from_dot_data("digraph g { a [name=caption]; a -> b [src=label] }")
+        self.assertEqual(graph.get_node("a")[0].get("name"), "caption")
+        self.assertEqual(graph.get_edges()[0].get("src"), "label")
+
+    def test_incomplete_graph_returns_none(self):
+        self.assertIsNone(dot.graph_from_dot_data("digraph g { a -> b"))
 
 
 if __name__ == "__main__":

@@ -1,76 +1,85 @@
 # pydot-rs
 
-Part of the Rust Migration series. This is an experimental native DOT parser for Python callers that use
-pydot. It uses the graphviz-rust parser and returns real pydot objects.
+Part of the Rust Migration series. An independent implementation of the
+PyDOT 4.0.1 API with a Rust-backed DOT parser and graph engine.
 
-## Try it locally
+Rust handles parsing, graph edits and lookups, matrix conversion, DOT
+serialization, and running Graphviz for the high-level rendering API.
+The Python compatibility layer exposes graph classes, attribute accessors,
+subclassing, and pickle support. There is no dependency on the reference
+PyDOT package or its parser during normal use. The `legacy-parser` extra
+provides pyparsing-shaped result objects for the tested older parser helpers.
 
-With Python 3.9 or later, a stable Rust toolchain, and a C linker installed:
+Graphviz is needed for rendered formats such as SVG or PNG. Creating,
+reading, editing and writing raw DOT works without Graphviz.
+
+## Install
+
+From this repository, with Python 3.9 or later, stable Rust and a C linker.
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate
 python -m pip install .
-python -m unittest discover -s tests -v
-python benchmarks/compare.py
 ```
 
 ```python
-from pydot_rust import graph_from_dot_data
+import pydot_rust as pydot
 
-[graph] = graph_from_dot_data("digraph app { login -> home }")
-print(graph.get_edges()[0].get_destination())
+[graph] = pydot.graph_from_dot_data("digraph app { login -> home }")
+graph.add_edge(pydot.Edge("home", "logout"))
+graph.write_raw("app.dot")
+graph.write_svg("app.svg")
 ```
 
-The prototype targets pydot 4.0.1. The native path handles a single named, flat
-graph with plain identifiers, simple quoted strings, nodes, pairwise edges and
-graph attributes. Inputs outside this subset, including subgraphs, multiple
-graphs, default attributes, chained edges and ports, use the reference parser.
-This project is independent of pydot and Graphviz.
+## Verification
 
-## First measurements
+The compatibility target is [PyDOT 4.0.1](https://pypi.org/project/pydot/4.0.1/).
+The reference suite ran on CPython 3.12 and Linux x86-64 with Graphviz
+2.42.4. All 252 upstream tests passed, including the shape-file renderer
+case. A standalone wheel installed and passed the project tests and a
+DOT-to-SVG round trip with neither `pydot` nor `pyparsing` in the environment.
 
-On CPython 3.12 with pydot 4.0.1, a generated graph with 5,000 edges took
-5.099 seconds with pydot and 0.046 seconds with the release build of the
-extension. These are medians of three runs and include building the pydot
-objects. The benchmark checks that both paths produce identical DOT output.
-They are measurements for that input and machine.
+To reproduce the upstream comparison, use an extracted 4.0.1 source release
+and its Graphviz fixtures. The source archive has SHA-256
+`c2148f681c4a33e08bf0e26a9e5f8e4099a82e0e2a068098f32ce86577364ad5`.
+For the shape-file case, add `test/from-past-to-future` from
+[the upstream release commit](https://github.com/pydot/pydot/tree/b60b6687565423540839f5d440ba90d2f8271303/test/from-past-to-future)
+to the extracted test directory. The source archive omits those images.
 
-Of the 194 DOT fixtures in the pydot 4.0.1 source distribution, 19 qualified
-for the native path. All 19 serialized identically to the reference parser.
-The others used the Python parser. Broadening that native coverage is the
-next compatibility milestone.
+```bash
+python -m pip install '.[test,benchmark]'
+python -m unittest discover -s tests -v
+python tests/run_upstream.py /path/to/pydot-4.0.1
+```
 
 ## Five DOT inputs
 
-These measurements use the release build, Python 3.12.16 and pydot 4.0.1 on
-Linux x86-64. Each entry is the median of five runs per parser after a warm-up.
-The measurement includes building the pydot graph objects. File reading and
-the output equality check run outside the timing. All five inputs produced
-identical serialized DOT.
+All five inputs produced identical serialized DOT. The table shows the median
+of five runs after warm-up, including construction of Python graph objects.
+File reads, rendering and serialization are outside the timed region.
+Reference measurements use PyDOT 4.0.1.
 
-| Input | Bytes | Edges | pydot (ms) | pydot-rs (ms) | Speedup | Route |
-| --- | ---: | ---: | ---: | ---: | ---: | --- |
-| badvoro.dot | 33,949 | 1,616 | 912.983 | 14.842 | 61.51x | Rust |
-| sched1.dot | 2,724 | 27 | 41.325 | 0.414 | 99.88x | Rust |
-| cargo-dependencies.dot | 5,155 | 91 | 97.987 | 0.914 | 107.27x | Rust |
-| profile.gv | 6,293 | 85 | 142.489 | 149.503 | 0.95x | Python fallback |
-| Linux_kernel_diagram.gv | 12,528 | 68 | 518.180 | 525.696 | 0.99x | Python fallback |
-
-The inputs were selected to exercise both execution paths. This set does not
-estimate how often the native parser will be used on the general DOT corpus.
+| Input | Edges | PyDOT (ms) | pydot-rs (ms) | Speedup |
+| --- | ---: | ---: | ---: | ---: |
+| `badvoro.dot` | 1,616 | 910.087 | 6.531 | 139.34x |
+| `sched1.dot` | 27 | 41.813 | 0.304 | 137.72x |
+| `cargo-dependencies.dot` | 91 | 93.900 | 0.785 | 119.59x |
+| `profile.gv` | 85 | 141.778 | 0.823 | 172.21x |
+| `Linux_kernel_diagram.gv` | 68 | 586.749 | 1.466 | 400.18x |
 
 | Input | Provenance |
 | --- | --- |
-| `badvoro.dot` | `test/graphs/badvoro.dot` from the [pydot 4.0.1 source distribution](https://pypi.org/project/pydot/4.0.1/#files) |
+| `badvoro.dot` | `test/graphs/badvoro.dot` from the [PyDOT 4.0.1 source release](https://pypi.org/project/pydot/4.0.1/#files) |
 | `sched1.dot` | [Scheduling graph from the layout repository](https://raw.githubusercontent.com/nadavrot/layout/dcaaca5e9168efeafe1aee2493dd1b62e8439919/inputs/sched1.dot) |
-| `cargo-dependencies.dot` | [Generated from this repository's Cargo.lock](benchmarks/data/cargo-dependencies.dot), including all locked package versions and dependency edges |
+| `cargo-dependencies.dot` | [Project dependency snapshot from v0.1.0](benchmarks/data/cargo-dependencies.dot), kept to compare the same input across versions |
 | `profile.gv` | [Graphviz's gprof program profile](https://graphviz.org/Gallery/directed/profile.gv.txt) |
 | `Linux_kernel_diagram.gv` | [Graphviz's Linux kernel diagram](https://graphviz.org/Gallery/directed/Linux_kernel_diagram.gv.txt) |
-
-Run the comparison with a release install and the downloaded DOT files.
 
 ```bash
 python benchmarks/compare.py --repeat 5 badvoro.dot sched1.dot \
   benchmarks/data/cargo-dependencies.dot profile.gv Linux_kernel_diagram.gv
 ```
+
+This work incorporates parts of the MIT-licensed PyDOT compatibility API.
+See [LICENSE](LICENSE) for attribution.
