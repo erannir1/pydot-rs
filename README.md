@@ -98,6 +98,41 @@ python -m pip install matplotlib
 python benchmarks/plot.py /tmp/pydot-rs-operations.json docs/speedup.svg
 ```
 
+### SVG rendering on five real DOT files
+
+**All five files produced byte-identical SVG in every run.** Resolving the
+Graphviz executable saved about **1.0–2.3 ms** per render in the four smaller
+cases, using the median of the paired differences. For the 1,616-edge graph,
+which took about **600 ms** to render, run-to-run variation was larger than
+the launcher difference. The middle 50% of paired differences against PyDOT
+included zero for every file.
+
+| Input | Edges | PyDOT 4.0.1 (ms) | pydot-rs without launcher optimization (ms) | pydot-rs (ms) | PyDOT time ÷ pydot-rs time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `badvoro.dot` | 1,616 | 611.33 | 600.77 | 601.48 | 1.02× |
+| `sched1.dot` | 27 | 15.22 | 17.37 | 14.99 | 1.02× |
+| `cargo-dependencies.dot` | 91 | 18.46 | 19.62 | 18.22 | 1.01× |
+| `profile.gv` | 85 | 18.95 | 19.63 | 18.10 | 1.05× |
+| `Linux_kernel_diagram.gv` | 68 | 24.63 | 25.57 | 24.34 | 1.01× |
+
+Times are medians of 21 matched rounds after three warm-ups. Each round
+rotates the starting implementation. The timer covers `create_svg()`,
+including DOT serialization, temporary file I/O, and Graphviz. Both libraries
+load and parse the input before timing. The diagnostic column disables
+executable resolution in the current pydot-rs renderer to isolate its effect.
+The [recorded results](benchmarks/data/render-svg.json) include the quartiles,
+paired differences, and SHA-256 digests of every input and output.
+
+Run [the SVG benchmark](benchmarks/render_svg.py) with the same inputs as the
+five-file parsing benchmark below. The environment is the same as in the
+operation benchmark above.
+
+```bash
+python benchmarks/render_svg.py --output /tmp/pydot-rs-render-svg.json \
+  badvoro.dot sched1.dot benchmarks/data/cargo-dependencies.dot \
+  profile.gv Linux_kernel_diagram.gv
+```
+
 ## Tests and coverage
 
 The run combined **22 project tests** and **252 upstream PyDOT 4.0.1 tests**,

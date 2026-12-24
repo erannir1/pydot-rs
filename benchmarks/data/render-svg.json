@@ -1,0 +1,215 @@
+{
+  "environment": {
+    "platform": "Linux x86_64",
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "python": "3.12.16",
+    "pydot": "4.0.1",
+    "pydot_rs": "0.2.0",
+    "libc": "glibc 2.41",
+    "graphviz": "dot - graphviz version 2.42.4 (0)"
+  },
+  "samples": 21,
+  "warmups": 3,
+  "results": [
+    {
+      "file": "badvoro.dot",
+      "dot_sha256": "e7918375f27e580dc714aec48f939ea19b82e4835df94fea2afc6e52ac8a1457",
+      "edges": 1616,
+      "graphs": 1,
+      "svg_bytes": 792149,
+      "svg_sha256": [
+        "9c9857dad383ccc2acb8c15244f5b122e9456ea5760df5f338f8044deefa4af9"
+      ],
+      "svg_bytes_equal": true,
+      "times_ms": {
+        "pydot": {
+          "median": 611.330286,
+          "p25": 606.040772,
+          "p75": 622.433538
+        },
+        "pydot_rs_before": {
+          "median": 600.774588,
+          "p25": 585.54477,
+          "p75": 616.833631
+        },
+        "pydot_rs": {
+          "median": 601.479207,
+          "p25": 588.059764,
+          "p75": 613.670673
+        }
+      },
+      "paired_delta_ms": {
+        "pydot": {
+          "median": -8.402100000000019,
+          "p25": -38.019300000000044,
+          "p75": 22.56390799999997
+        },
+        "pydot_rs_before": {
+          "median": 4.723539999999957,
+          "p25": -29.170277000000056,
+          "p75": 20.147975000000088
+        }
+      }
+    },
+    {
+      "file": "sched1.dot",
+      "dot_sha256": "2f1f9800c96782c8bc36816dc8e4a1dc2d7b69efd2d71b7e5cb0a6cf7638ce01",
+      "edges": 27,
+      "graphs": 1,
+      "svg_bytes": 22583,
+      "svg_sha256": [
+        "9f7cc1afa7d385edc3716fdc26bb26bbee2d857a188ba312f7c04103cdcc73a1"
+      ],
+      "svg_bytes_equal": true,
+      "times_ms": {
+        "pydot": {
+          "median": 15.217834,
+          "p25": 15.066006,
+          "p75": 16.059258
+        },
+        "pydot_rs_before": {
+          "median": 17.370149,
+          "p25": 16.758619,
+          "p75": 18.655501
+        },
+        "pydot_rs": {
+          "median": 14.988869,
+          "p25": 14.586045,
+          "p75": 15.933931
+        }
+      },
+      "paired_delta_ms": {
+        "pydot": {
+          "median": -0.37335099999999954,
+          "p25": -1.0703890000000005,
+          "p75": 0.7821160000000003
+        },
+        "pydot_rs_before": {
+          "median": -2.2999859999999988,
+          "p25": -3.5028149999999982,
+          "p75": -1.385372000000002
+        }
+      }
+    },
+    {
+      "file": "cargo-dependencies.dot",
+      "dot_sha256": "41ba4f65f03511d6bba47e86266cffe6edfe0e8545668e921fcffdc4a14acea5",
+      "edges": 91,
+      "graphs": 1,
+      "svg_bytes": 51724,
+      "svg_sha256": [
+        "8a733068c226b9b50b30e2c5bb33f698ad360f421b803cd9bf12c539fc1c7bf3"
+      ],
+      "svg_bytes_equal": true,
+      "times_ms": {
+        "pydot": {
+          "median": 18.463272,
+          "p25": 18.236111,
+          "p75": 19.003094
+        },
+        "pydot_rs_before": {
+          "median": 19.621132,
+          "p25": 19.272349,
+          "p75": 20.750726
+        },
+        "pydot_rs": {
+          "median": 18.223382,
+          "p25": 17.579674,
+          "p75": 18.527989
+        }
+      },
+      "paired_delta_ms": {
+        "pydot": {
+          "median": -0.23988999999999905,
+          "p25": -1.0491379999999992,
+          "p75": 0.13076599999999772
+        },
+        "pydot_rs_before": {
+          "median": -1.516299,
+          "p25": -2.0053540000000005,
+          "p75": -1.2008650000000003
+        }
+      }
+    },
+    {
+      "file": "profile.gv",
+      "dot_sha256": "ad498c50838e41b5eb5c6aa65314e45be4875f07a388991a7f4a1e8b235515e6",
+      "edges": 85,
+      "graphs": 1,
+      "svg_bytes": 46711,
+      "svg_sha256": [
+        "9902d91c8b6a6187e7a70872140d1b39aa140560c350deed6b7a1572b38d5a45"
+      ],
+      "svg_bytes_equal": true,
+      "times_ms": {
+        "pydot": {
+          "median": 18.953348,
+          "p25": 18.50316,
+          "p75": 19.992892
+        },
+        "pydot_rs_before": {
+          "median": 19.628594,
+          "p25": 18.981991,
+          "p75": 20.898846
+        },
+        "pydot_rs": {
+          "median": 18.102076,
+          "p25": 17.748985,
+          "p75": 19.537758
+        }
+      },
+      "paired_delta_ms": {
+        "pydot": {
+          "median": -0.9409460000000003,
+          "p25": -1.8254079999999995,
+          "p75": 0.1341220000000014
+        },
+        "pydot_rs_before": {
+          "median": -1.3571120000000008,
+          "p25": -2.200630999999998,
+          "p75": -0.37867999999999924
+        }
+      }
+    },
+    {
+      "file": "Linux_kernel_diagram.gv",
+      "dot_sha256": "652086437129d0254bc7ada5c4c17be4b32a166bc6b3605626ec10465c464383",
+      "edges": 68,
+      "graphs": 1,
+      "svg_bytes": 36287,
+      "svg_sha256": [
+        "a7b14037d16fc1b331ec5e01d9321f73922ed541dd76b123feb7295dda401422"
+      ],
+      "svg_bytes_equal": true,
+      "times_ms": {
+        "pydot": {
+          "median": 24.627037,
+          "p25": 23.914135,
+          "p75": 25.565791
+        },
+        "pydot_rs_before": {
+          "median": 25.567864,
+          "p25": 24.6482,
+          "p75": 26.390072
+        },
+        "pydot_rs": {
+          "median": 24.344262,
+          "p25": 24.021021,
+          "p75": 25.45278
+        }
+      },
+      "paired_delta_ms": {
+        "pydot": {
+          "median": -0.30457799999999935,
+          "p25": -0.9068260000000024,
+          "p75": 0.6290970000000016
+        },
+        "pydot_rs_before": {
+          "median": -1.0294880000000006,
+          "p25": -1.926209,
+          "p75": -0.23791900000000155
+        }
+      }
+    }
+  ]
+}
