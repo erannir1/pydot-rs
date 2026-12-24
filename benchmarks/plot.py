@@ -12,13 +12,53 @@ import matplotlib.pyplot as plt
 from matplotlib.ticker import FuncFormatter
 
 
+def save_figure(figure, output):
+    output.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(output, facecolor=figure.get_facecolor(), metadata={"Date": None})
+    plt.close(figure)
+    if output.suffix.lower() == ".svg":
+        svg = output.read_text(encoding="utf-8")
+        output.write_text(
+            "\n".join(line.rstrip() for line in svg.splitlines()) + "\n",
+            encoding="utf-8",
+        )
+
+
+def simplify_figure(data, output):
+    rows = data["results"]
+    previous = [row["previous_rust_ms"] for row in rows]
+    current = [row["rust_ms"] for row in rows]
+    figure, axis = plt.subplots(figsize=(8.9, 3.35), facecolor="#fbfcfe")
+    figure.subplots_adjust(left=0.20, right=0.91, bottom=0.22, top=0.68)
+    axis.set_facecolor("#fbfcfe")
+    axis.set_axisbelow(True)
+    axis.grid(axis="x", color="#dce3ec", linewidth=0.8)
+    axis.set_xlim(0, max(previous + current) * 1.20)
+    keys = range(len(rows))
+    before = axis.barh([key - 0.16 for key in keys], previous, 0.25, color="#63718a", label="Previous pydot-rs")
+    after = axis.barh([key + 0.16 for key in keys], current, 0.25, color="#087f72", label="Native deduplication")
+    for bars in (before, after):
+        labels = [f"{bar.get_width():.2f}" for bar in bars]
+        axis.bar_label(bars, labels=labels, padding=4, fontsize=10, color="#14243b")
+    axis.set_yticks(list(keys), [row["graph_type"].capitalize() for row in rows])
+    axis.invert_yaxis()
+    axis.set_xlabel("DOT serialization time (ms)", color="#4c5f77", labelpad=10)
+    axis.tick_params(axis="both", length=0, labelcolor="#243650", labelsize=10)
+    for spine in axis.spines.values():
+        spine.set_visible(False)
+    figure.text(0.048, 0.92, "Simplifying graphs during DOT serialization", fontsize=17, weight="bold", color="#14243b")
+    figure.text(0.048, 0.82, f"12,000 edges per graph, 3,000 retained  ·  Median of {data['samples']} runs", fontsize=10, color="#4c5f77")
+    axis.legend(loc="lower right", bbox_to_anchor=(1, 1.025), ncol=2, frameon=False, fontsize=9)
+    save_figure(figure, output)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("measurements", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--simplify", action="store_true", help="Plot the simplify before-and-after comparison.")
     args = parser.parse_args()
     data = json.loads(args.measurements.read_text(encoding="utf-8"))
-    rows = data["results"]
 
     plt.rcParams.update(
         {
@@ -27,6 +67,11 @@ def main():
             "svg.fonttype": "none",
         }
     )
+    if args.simplify:
+        simplify_figure(data, args.output)
+        return
+
+    rows = data["results"]
     height = max(4.1, 1.65 + 0.30 * len(rows))
     figure, axis = plt.subplots(figsize=(10.2, height), facecolor="#fbfcfe")
     figure.subplots_adjust(left=0.32, right=0.91, bottom=0.74 / height, top=1 - 0.90 / height)
@@ -72,15 +117,7 @@ def main():
         fontsize=10,
         color="#4c5f77",
     )
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    figure.savefig(args.output, facecolor=figure.get_facecolor(), metadata={"Date": None})
-    plt.close(figure)
-    if args.output.suffix.lower() == ".svg":
-        svg = args.output.read_text(encoding="utf-8")
-        args.output.write_text(
-            "\n".join(line.rstrip() for line in svg.splitlines()) + "\n",
-            encoding="utf-8",
-        )
+    save_figure(figure, args.output)
 
 
 if __name__ == "__main__":

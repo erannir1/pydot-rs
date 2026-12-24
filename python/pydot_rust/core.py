@@ -1504,5 +1504,31 @@ class Dot(Graph):
 __generate_format_methods(Dot)
 
 
+_SIMPLIFY_HOOKS = {
+    Edge: (
+        "__hash__", "__eq__", "_get_endpoint", "get_source", "get_destination",
+        "get_top_graph_type", "get_parent_graph", "parse_node_ref", "to_string",
+        "get_indent", "attrs_string", "formatted_attr_list", "_format_attr",
+    ),
+    Node: ("to_string", "get_indent", "attrs_string", "formatted_attr_list", "_format_attr"),
+    Subgraph: (
+        "to_string", "get_indent", "formatted_attr_list", "_format_attr",
+        "get_strict", "get_parent_graph", "get_simplify", "get_suppress_disconnected",
+    ),
+}
+_DEFAULT_SIMPLIFY_HOOKS = {
+    cls: {name: getattr(cls, name) for name in names}
+    for cls, names in _SIMPLIFY_HOOKS.items()
+}
+
+
+def _uses_default_simplify_hooks() -> bool:
+    return all(
+        globals()[cls.__name__] is cls
+        and all(getattr(cls, name) is method for name, method in methods.items())
+        for cls, methods in _DEFAULT_SIMPLIFY_HOOKS.items()
+    )
+
+
 # Type alias for forward-referenced type
 EdgeDefinition = Union[EdgeEndpoint, Node, Subgraph, Cluster]

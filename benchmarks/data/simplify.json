@@ -1,0 +1,35 @@
+{
+  "environment": {
+    "platform": "Linux x86_64",
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "python": "3.12.16",
+    "pydot": "4.0.1",
+    "pydot_rs": "0.2.0",
+    "graphviz": "dot - graphviz version 2.42.4 (0)"
+  },
+  "previous_commit": "3589b1c86631b55f7e197ebdef727ae28eef7899",
+  "samples": 25,
+  "warmups": 3,
+  "results": [
+    {
+      "graph_type": "directed",
+      "operation": "Graph.to_string (simplify directed)",
+      "workload": "12,000 edges, 3,000 unique directed arcs",
+      "pydot_ms": 31.131655,
+      "previous_rust_ms": 25.222958,
+      "rust_ms": 2.862642,
+      "speedup_vs_previous": 8.811076620827892,
+      "output_equal": true
+    },
+    {
+      "graph_type": "undirected",
+      "operation": "Graph.to_string (simplify undirected)",
+      "workload": "12,000 edges, 3,000 unique undirected pairs",
+      "pydot_ms": 34.445454,
+      "previous_rust_ms": 27.3884,
+      "rust_ms": 3.015091,
+      "speedup_vs_previous": 9.083772264253385,
+      "output_equal": true
+    }
+  ]
+}

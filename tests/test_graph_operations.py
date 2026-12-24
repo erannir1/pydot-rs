@@ -268,6 +268,70 @@ class GraphOperationsTest(unittest.TestCase):
             "graph G {\n  subgraph outer {\n    subgraph inner {\n      x -- y;\n    }\n  }\n}\n",
         )
 
+    def test_simplify_preserves_order_direction_and_first_edge_attributes(self):
+        for kind, operator in (("digraph", "->"), ("graph", "--")):
+            with self.subTest(kind=kind):
+                graph = dot.Dot(graph_type=kind, simplify=True)
+                later = dot.Edge("a:p", "b:q", label="later")
+                first = dot.Edge("a:p", "b:q", label="first")
+                graph.add_edge(later)
+                graph.add_node(dot.Node("middle"))
+                graph.add_edge(first)
+                graph.add_edge(dot.Edge("b:q", "a:p", label="reverse"))
+                graph.add_edge(dot.Edge("b", "b"))
+                graph.add_edge(dot.Edge("b", "b", color="blue"))
+                later.set_sequence(3)
+                first.set_sequence(1)
+
+                reverse = "b:q -> a:p [label=reverse];\n" if kind == "digraph" else ""
+                self.assertEqual(
+                    graph.to_string(),
+                    f"{kind} G {{\na:p {operator} b:q [label=first];\nmiddle;\n"
+                    f"{reverse}b {operator} b;\n}}\n",
+                )
+                self.assertEqual(len(graph.get_edges()), 5)
+
+    def test_simplify_uses_shared_root_direction_inside_a_subgraph(self):
+        graph = dot.Dot(graph_type="graph")
+        group = dot.Subgraph("group", simplify=True)
+        group.add_edge(dot.Edge("a:p", "b:q", label="first"))
+        group.add_edge(dot.Edge("b:q", "a:p", label="reverse"))
+        graph.add_subgraph(group)
+        self.assertEqual(
+            graph.to_string(indent=2),
+            "graph G {\n  subgraph group {\n    a:p -- b:q [label=first];\n  }\n}\n",
+        )
+
+    def test_simplify_handles_mixed_records_without_partial_output(self):
+        graph = dot.Dot(simplify=True)
+        graph.add_edge(dot.Edge("a", "b"))
+        graph.add_edge(dot.Edge(1, 2, weight=2))
+        graph.add_edge(dot.Edge(1.0, 2.0, weight=3))
+        graph.add_edge(dot.Edge(2, 1, weight=4))
+        self.assertEqual(
+            graph.to_string(),
+            "digraph G {\na -> b;\n1 -> 2 [weight=2];\n2 -> 1 [weight=4];\n}\n",
+        )
+
+        mixed_attrs = dot.Dot(simplify=True)
+        mixed_attrs.add_edge(dot.Edge("a", "b"))
+        mixed_attrs.add_edge(dot.Edge("b", "c", weight=2))
+        mixed_attrs.add_edge(dot.Edge("b", "c", weight=3))
+        self.assertEqual(
+            mixed_attrs.to_string(),
+            "digraph G {\na -> b;\nb -> c [weight=2];\n}\n",
+        )
+
+    def test_simplify_respects_custom_edge_comparison(self):
+        graph = dot.Dot(simplify=True)
+        graph.add_edge(dot.Edge("a", "b", label="first"))
+        graph.add_edge(dot.Edge("a", "b", label="second"))
+        with patch.object(dot.Edge, "__eq__", return_value=False):
+            self.assertEqual(
+                graph.to_string(),
+                "digraph G {\na -> b [label=first];\na -> b [label=second];\n}\n",
+            )
+
     def test_plain_subgraph_preserves_attributes_and_truthy_show_keyword(self):
         graph = dot.Dot()
         group = dot.Subgraph("group", rank="same")

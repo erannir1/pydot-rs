@@ -2,6 +2,7 @@ use pyo3::exceptions::{PyOverflowError, PyRecursionError};
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyDict, PyList, PySet, PyString, PyTuple};
 use std::borrow::Cow;
+use std::collections::HashSet;
 
 use crate::quote::{quote_attr, quoted_id};
 
@@ -123,7 +124,7 @@ pub fn set_parent<'py>(state: &Bound<'py, PyAny>, parent: &Bound<'py, PyAny>) ->
         (pyo3::intern!(py, "subgraphs"), true),
     ];
     let mut pending = vec![state.clone()];
-    let mut visited = std::collections::HashSet::new();
+    let mut visited = HashSet::new();
     while let Some(graph) = pending.pop() {
         if !visited.insert(graph.as_ptr()) {
             continue;
@@ -370,6 +371,7 @@ struct PlainWriter<'py> {
     frozen_dict: Bound<'py, PyAny>,
     indent: String,
     operator: &'static str,
+    undirected: bool,
 }
 
 impl<'py> PlainWriter<'py> {
@@ -408,6 +410,7 @@ impl<'py> PlainWriter<'py> {
             frozen_dict,
             indent,
             operator,
+            undirected: kind == "graph",
         }))
     }
 
@@ -421,15 +424,8 @@ impl<'py> PlainWriter<'py> {
         None
     }
 
-    fn edge(
-        &self,
-        text: &mut String,
-        obj: &Bound<'py, PyAny>,
-        padding: &str,
-        level: usize,
-    ) -> Option<()> {
-        let py = obj.py();
-        let state = record_dict(obj, Some(&self.frozen_dict))?;
+    fn edge_points(&self, state: &Bound<'py, PyDict>) -> Option<Bound<'py, PyTuple>> {
+        let py = state.py();
         if !state
             .get_item(pyo3::intern!(py, "parent_graph"))
             .ok()??
@@ -438,7 +434,21 @@ impl<'py> PlainWriter<'py> {
             return None;
         }
         let points = state.get_item(pyo3::intern!(py, "points")).ok()??;
-        let points = points.cast_exact::<PyTuple>().ok()?;
+        if !points.is_exact_instance_of::<PyTuple>() {
+            return None;
+        }
+        points.cast_into::<PyTuple>().ok()
+    }
+
+    fn edge(
+        &self,
+        text: &mut String,
+        obj: &Bound<'py, PyAny>,
+        padding: &str,
+        level: usize,
+    ) -> Option<()> {
+        let state = record_dict(obj, Some(&self.frozen_dict))?;
+        let points = self.edge_points(state)?;
         let source = points.get_item(0).ok()?;
         let destination = points.get_item(1).ok()?;
         let source = self.endpoint(&source, level)?;
@@ -450,6 +460,49 @@ impl<'py> PlainWriter<'py> {
         text.push_str(&destination);
         text.push_str(&attrs);
         text.push_str(";\n");
+        Some(())
+    }
+
+    fn simplified_edge_key(&self, obj: &Bound<'py, PyAny>) -> Option<(String, String)> {
+        let state = record_dict(obj, Some(&self.frozen_dict))?;
+        let points = self.edge_points(state)?;
+        let source = points.get_item(0).ok()?;
+        let destination = points.get_item(1).ok()?;
+        let source = source.cast_exact::<PyString>().ok()?.to_str().ok()?;
+        let destination = destination.cast_exact::<PyString>().ok()?.to_str().ok()?;
+        Some(if self.undirected && source > destination {
+            (destination.to_owned(), source.to_owned())
+        } else {
+            (source.to_owned(), destination.to_owned())
+        })
+    }
+
+    // Return None for an unsupported record before exposing any partial output.
+    fn children(
+        &self,
+        text: &mut String,
+        children: &[(i64, Bound<'py, PyAny>)],
+        padding: &str,
+        level: usize,
+        simplify: bool,
+    ) -> Option<()> {
+        let mut seen = HashSet::new();
+        for (_, child) in children {
+            let kind = child.get_item(pyo3::intern!(child.py(), "type")).ok()?;
+            match kind.cast_exact::<PyString>().ok()?.to_str().ok()? {
+                "node" => {
+                    write_plain_node(text, child, padding, Some(&self.frozen_dict))?;
+                    text.push('\n');
+                }
+                "edge" => {
+                    if !simplify || seen.insert(self.simplified_edge_key(child)?) {
+                        self.edge(text, child, padding, level)?;
+                    }
+                }
+                "subgraph" => text.push_str(&self.subgraph(child, level, false)?),
+                _ => return None,
+            }
+        }
         Some(())
     }
 
@@ -504,25 +557,24 @@ impl<'py> PlainWriter<'py> {
             write_plain_attr(&mut text, &key, &value)?;
             text.push_str(";\n");
         }
-        for (_, child) in ordered_children(state, None).ok()? {
-            let kind = child.get_item(pyo3::intern!(state.py(), "type")).ok()?;
-            match kind.cast_exact::<PyString>().ok()?.to_str().ok()? {
-                "node" => {
-                    write_plain_node(&mut text, &child, &child_padding, frozen)?;
-                    text.push('\n');
-                }
-                "edge" => self.edge(&mut text, &child, &child_padding, level + 1)?,
-                "subgraph" => text.push_str(&self.subgraph(&child, level + 1, false)?),
-                _ => return None,
-            }
-        }
-        text.push_str(&padding);
-        text.push('}');
-        if !inline {
-            text.push('\n');
-        }
-        Some(text)
+        self.children(
+            &mut text,
+            &ordered_children(state, None).ok()?,
+            &child_padding,
+            level + 1,
+            false,
+        )?;
+        Some(finish_graph(text, &padding, inline))
     }
+}
+
+fn finish_graph(mut text: String, padding: &str, inline: bool) -> String {
+    text.push_str(padding);
+    text.push('}');
+    if !inline {
+        text.push('\n');
+    }
+    text
 }
 
 #[pyfunction]
@@ -588,7 +640,11 @@ pub fn graph_text(
     let simplify = graph.call_method0("get_simplify")?.is_truthy()?;
     let plain_indent = plain_indent(indent);
     let writer = if plain_indent
-        && !simplify
+        && (!simplify
+            || (!suppress
+                && classes
+                    .call_method0("_uses_default_simplify_hooks")?
+                    .is_truthy()?))
         && (parent.is(graph) || builtin_graph(graph, classes.as_any())?)
     {
         PlainWriter::new(parent, classes.as_any(), indent)?
@@ -599,8 +655,21 @@ pub fn graph_text(
         .as_ref()
         .map(|writer| writer.indent.repeat(level + 1));
     let endpoints = PySet::empty(py)?;
-    let seen_edges = PySet::empty(py)?;
     let children = ordered_children(&state, suppress.then_some(&endpoints))?;
+    if simplify {
+        if let Some((writer, child_padding)) = writer.as_ref().zip(edge_padding.as_ref()) {
+            let mut body = String::new();
+            if writer
+                .children(&mut body, &children, child_padding, level + 1, true)
+                .is_some()
+            {
+                text.push_str(&body);
+                return Ok(finish_graph(text, &padding, inline));
+            }
+        }
+    }
+    let writer = writer.filter(|_| !simplify);
+    let seen_edges = PySet::empty(py)?;
     let mut node_padding = None;
 
     for (_, obj) in children {
@@ -657,12 +726,7 @@ pub fn graph_text(
             text.push('\n');
         }
     }
-    text.push_str(&padding);
-    text.push('}');
-    if !inline {
-        text.push('\n');
-    }
-    Ok(text)
+    Ok(finish_graph(text, &padding, inline))
 }
 
 #[pyfunction]

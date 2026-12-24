@@ -57,6 +57,8 @@ def cases(directory):
         f"n{i}:out -> {{ subgraph group{i} {{ a{i}:p -> b{i}:q; }}; c{i}; }};"
         for i in range(100)
     ) + "\n}"
+    simplify_edges = chain(3000)
+    reverse_edges = [(end, start) for start, end in simplify_edges]
 
     def prepare_insert(module):
         graph = module.Dot()
@@ -119,6 +121,12 @@ def cases(directory):
     def prepare_render(module, format):
         graph = module.graph_from_edges(chain(60), directed=True)
         return lambda: graph.create(format=format)
+
+    def prepare_simplify(module, directed):
+        repeated = simplify_edges if directed else reverse_edges
+        graph = module.graph_from_edges(simplify_edges + repeated * 3, directed=directed)
+        graph.set_simplify(True)
+        return graph.to_string
 
     def prepare_write(module, format):
         graph = (
@@ -187,6 +195,14 @@ def cases(directory):
         Case(
             "Graph.to_string (compound)", "100 subgraph endpoints with ports",
             lambda m: m.graph_from_dot_data(compound_source)[0].to_string,
+        ),
+        Case(
+            "Graph.to_string (simplify directed)", "12,000 edges, 3,000 unique directed arcs",
+            lambda m: prepare_simplify(m, True),
+        ),
+        Case(
+            "Graph.to_string (simplify undirected)", "12,000 edges, 3,000 unique undirected pairs",
+            lambda m: prepare_simplify(m, False),
         ),
         Case("Dot.create(svg)", "60-edge graph, Graphviz subprocess", lambda m: prepare_render(m, "svg")),
         Case("Dot.create(png)", "60-edge graph, Graphviz subprocess", lambda m: prepare_render(m, "png")),
