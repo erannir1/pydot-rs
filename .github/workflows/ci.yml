@@ -13,6 +13,7 @@ env:
   PYTHONUTF8: '1'
   CARGO_INCREMENTAL: '0'
   CARGO_PROFILE_DEV_DEBUG: '0'
+  RUSTUP_TOOLCHAIN: stable
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -69,18 +70,21 @@ jobs:
         with:
           python-version: '3.9'
       - uses: actions/setup-python@v5
-        id: primary-python
         with:
           python-version: ${{ matrix.python }}
           cache: pip
           cache-dependency-path: pyproject.toml
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt
-      - name: Identify the Rust toolchain
+      - name: Prepare the runner's Rust toolchain
         id: rust
         shell: bash
-        run: echo "version=$(rustc --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
+        run: |
+          if ! rustup run stable rustc --version; then
+            rustup toolchain install stable --profile minimal
+          fi
+          if [[ "$RUNNER_OS" == Linux ]] && ! rustup run stable rustfmt --version; then
+            rustup component add --toolchain stable rustfmt
+          fi
+          echo "version=$(rustc --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
         with:
           path: |
@@ -88,58 +92,15 @@ jobs:
             ~/.cargo/registry/index
             target
           key: ci-rust-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.toml', 'Cargo.lock') }}
-      - name: Install Graphviz on Linux when needed
-        if: runner.os == 'Linux'
-        run: |
-          if ! command -v dot >/dev/null; then
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends graphviz
-          fi
-      - name: Install Graphviz on Windows when needed
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          if (Get-Command dot -ErrorAction SilentlyContinue) { exit 0 }
-          $graphviz = Join-Path $env:ProgramFiles 'Graphviz\bin'
-          if (-not (Test-Path (Join-Path $graphviz 'dot.exe'))) {
-            choco install graphviz --yes --no-progress
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
-          $graphviz >> $env:GITHUB_PATH
-      - name: Confirm Graphviz is on PATH
-        run: dot -V
       - name: Check Rust formatting
         if: runner.os == 'Linux'
         run: cargo fmt --all --check
-      - name: Install the Python build tool
-        run: python -m pip install "maturin>=1.9,<2"
-      - name: Build wheels for the test interpreters
-        shell: python
+      - name: Build wheels and install Graphviz in parallel
         env:
           MINIMUM_PYTHON: ${{ steps.minimum-python.outputs.python-path }}
-        run: |
-          import os
-          import subprocess
-          import sys
-
-          interpreters = [sys.executable]
-          if os.environ.get("MINIMUM_PYTHON"):
-              interpreters.append(os.environ["MINIMUM_PYTHON"])
-          command = [
-              sys.executable, "-m", "maturin", "build", "--locked",
-              "--out", "dist", "--interpreter", *interpreters,
-          ]
-          result = subprocess.run(
-              command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-              text=True, errors="replace",
-          )
-          if result.returncode:
-              excerpt = "\n".join(result.stdout.splitlines()[-16:])
-              escaped = excerpt.replace("%", "%25").replace("\n", "%0A")
-              print(f"::error title=Wheel build failed::{escaped}")
-          print(result.stdout, end="")
-          if result.returncode:
-              raise SystemExit(result.returncode)
+        run: python scripts/build_ci_wheels.py
+      - name: Confirm Graphviz is on PATH
+        run: dot -V
       - name: Install the built wheel
         shell: bash
         run: |
