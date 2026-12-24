@@ -84,7 +84,7 @@ pub fn render<'py>(
         if let Some(code) = error.raw_os_error() {
             return PyOSError::new_err((code, error.to_string()));
         }
-        error.into()
+        PyErr::from(error)
     })?;
 
     #[cfg(unix)]

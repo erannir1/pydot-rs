@@ -8,6 +8,9 @@ on:
 permissions:
   contents: read
 
+env:
+  PYTHONUTF8: '1'
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -68,11 +71,12 @@ jobs:
               command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
               text=True, errors="replace",
           )
-          print(result.stdout, end="")
           if result.returncode:
               excerpt = "\n".join(result.stdout.splitlines()[-16:])
               escaped = excerpt.replace("%", "%25").replace("\n", "%0A")
               print(f"::error title=Wheel build failed::{escaped}")
+          print(result.stdout, end="")
+          if result.returncode:
               raise SystemExit(result.returncode)
       - name: Install the built wheel
         shell: bash
