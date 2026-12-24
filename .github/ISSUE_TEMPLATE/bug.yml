@@ -1,0 +1,25 @@
+name: Bug report
+description: Report a reproducible parsing, editing, installation, or rendering problem
+body:
+  - type: input
+    id: versions
+    attributes:
+      label: Versions and operating system
+      description: Include pydot-rs, Python, OS and architecture, and dot -V for rendering problems.
+      placeholder: pydot-rust 0.2.0, CPython 3.12, Windows x64, Graphviz 12
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal reproduction
+      description: Paste the smallest DOT input or Python example that reproduces the problem. Remove private data.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual results
+      description: Include error output. For compatibility reports, include the result with PyDOT 4.0.1 if available.
+    validations:
+      required: true

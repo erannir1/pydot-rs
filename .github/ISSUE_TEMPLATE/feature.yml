@@ -1,0 +1,15 @@
+name: Feature request
+description: Describe a use case the current API cannot support
+body:
+  - type: textarea
+    id: use-case
+    attributes:
+      label: Use case
+      description: Include a short example of the desired input and result.
+    validations:
+      required: true
+  - type: textarea
+    id: workaround
+    attributes:
+      label: Current workaround
+      description: Describe any existing workaround and what it costs.

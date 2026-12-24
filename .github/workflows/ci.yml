@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: ${{ matrix.os }} / Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, python: '3.9' }
+          - { os: ubuntu-24.04, python: '3.14', upstream: true }
+          - { os: macos-15, python: '3.12' }
+          - { os: windows-2022, python: '3.12' }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: Install Graphviz on Linux
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y graphviz
+      - name: Install Graphviz on macOS
+        if: runner.os == 'macOS'
+        run: brew install graphviz
+      - name: Install Graphviz on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install graphviz --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Join-Path $env:ProgramFiles 'Graphviz\bin' >> $env:GITHUB_PATH
+      - name: Confirm Graphviz is on PATH
+        run: dot -V
+      - name: Check Rust formatting
+        if: matrix.upstream
+        run: cargo fmt --all --check
+      - name: Build and install a wheel
+        run: |
+          python -m pip install "maturin>=1.9,<2"
+          maturin build --release --locked --out dist
+          python -m pip install --no-index --only-binary=:all: --find-links dist pydot-rust
+      - name: Smoke-test the installed package
+        run: python scripts/smoke_wheel.py --render
+      - name: Run project tests
+        run: python -m unittest discover -s tests -v
+      - uses: actions/checkout@v4
+        if: matrix.upstream
+        with:
+          repository: pydot/pydot
+          ref: b60b6687565423540839f5d440ba90d2f8271303
+          path: .upstream-pydot
+          persist-credentials: false
+      - name: Run the PyDOT 4.0.1 suite
+        if: matrix.upstream
+        run: |
+          python -m pip install pytest parameterized chardet "pyparsing>=3.1"
+          python tests/run_upstream.py .upstream-pydot
+
+  passed:
+    name: CI passed
+    if: always()
+    needs: tests
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require all test jobs to succeed
+        env:
+          RESULT: ${{ needs.tests.result }}
+        run: test "$RESULT" = success

@@ -12,6 +12,11 @@ license-files = ["LICENSE"]
 requires-python = ">=3.9"
 dependencies = []
 
+[project.urls]
+Homepage = "https://github.com/erannir1/pydot-rs"
+Issues = "https://github.com/erannir1/pydot-rs/issues"
+Changelog = "https://github.com/erannir1/pydot-rs/blob/main/CHANGELOG.md"
+
 [project.optional-dependencies]
 legacy-parser = ["pyparsing>=3.1"]
 benchmark = ["pydot==4.0.1"]
