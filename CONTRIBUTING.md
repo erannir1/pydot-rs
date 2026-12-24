@@ -40,8 +40,11 @@ in your pull request.
 
 Open a branch with one focused change, link the issue in your pull request,
 and include the tests you ran. The **CI passed** check covers Linux and
-Windows. The release workflow runs the project tests with Graphviz on
-both macOS architectures and smoke-tests each wheel before publication.
+Windows. Documentation-only changes still get the check without starting
+native builds. A push to `main` reuses pull request CI when the checked tree
+matches exactly. Without that evidence, CI runs the tests again.
+
+Use **CI → Run workflow** to run the full suite on a branch when needed.
 
 Report bugs with a small DOT or Python example and the Python, pydot-rs, and
 Graphviz versions. For private security reports, follow [SECURITY.md](SECURITY.md).
