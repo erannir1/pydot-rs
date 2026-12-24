@@ -1,3 +1,5 @@
+#[cfg(unix)]
+use pyo3::exceptions::PyOSError;
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 use std::{
@@ -32,7 +34,7 @@ pub fn render<'py>(
     working_dir: String,
     resolve_path: bool,
 ) -> PyResult<(Bound<'py, PyBytes>, Bound<'py, PyBytes>, i32)> {
-    let output = py.detach(move || {
+    let result = py.detach(move || {
         let keys = ["PATH", "LD_LIBRARY_PATH", "SYSTEMROOT"];
         let inherited = keys.map(env::var_os);
         let spawn = |executable: &OsStr| {
@@ -76,6 +78,13 @@ pub fn render<'py>(
         }
         let _ = resolve_path;
         spawn(OsStr::new(&program))?.wait_with_output()
+    });
+    let output = result.map_err(|error| {
+        #[cfg(unix)]
+        if let Some(code) = error.raw_os_error() {
+            return PyOSError::new_err((code, error.to_string()));
+        }
+        error.into()
     })?;
 
     #[cfg(unix)]

@@ -27,28 +27,48 @@ graph.write_svg("app.svg")
 
 ## Performance by operation
 
-**Parsing and serialization show the largest gains.** Parsing 500 labeled
-edges took **0.59 ms** and writing a 500-edge graph as DOT took **0.15 ms**.
-The two libraries rendered a 60-edge graph as SVG in about **16 ms** each.
+The benchmark covers the public operations for loading and building graphs,
+editing and querying their contents, serializing DOT, and rendering files.
+Format-specific helpers such as `create_svg()` and `write_svg()` dispatch to
+the measured `create()` and `write()` methods.
 
-![Log-scale speedup chart. DOT parsing is 807.71 times as fast, serialization 12.45, building from edges 2.52, building from an adjacency matrix 1.66, and adding edges 1.10. SVG rendering is 1.01 times as fast.](docs/speedup.svg)
+![Log-scale comparison of 25 public operations. DOT loading shows the largest speedup. Several graph edits and individual lookups are slower in pydot-rs.](docs/speedup.svg)
 
-| Public API | Workload | PyDOT 4.0.1 (ms) | Previous pydot-rs (ms) | Current pydot-rs (ms) | Speedup vs. PyDOT |
-| --- | --- | ---: | ---: | ---: | ---: |
-| `graph_from_dot_data` | 500 labeled edges | 475.807 | 0.623 | 0.589 | 807.71× |
-| `graph_from_edges` | 500 endpoint pairs | 0.770 | 0.299 | 0.305 | 2.52× |
-| `Graph.add_edge` | 500 prebuilt Edge objects | 0.355 | 0.316 | 0.323 | 1.10× |
-| `graph_from_adjacency_matrix` | 80 × 80 directed matrix | 0.219 | 0.131 | 0.132 | 1.66× |
-| `Graph.to_string` | 500-edge graph | 1.873 | 0.150 | 0.150 | 12.45× |
-| `Dot.create(svg)` | 60-edge graph, Graphviz subprocess | 15.850 | 15.978 | 15.637 | 1.01× |
+| Public API | Workload | PyDOT 4.0.1 (ms) | pydot-rs (ms) | Speedup vs. PyDOT |
+| --- | --- | ---: | ---: | ---: |
+| `graph_from_dot_data` | 500 labeled edges | 496.604 | 0.624 | 795.55× |
+| `graph_from_dot_file` | 500 labeled edges, UTF-8 file | 487.690 | 0.675 | 722.83× |
+| `graph_from_edges` | 500 endpoint pairs | 0.759 | 0.295 | 2.57× |
+| `graph_from_adjacency_matrix` | 80 × 80 directed matrix | 0.213 | 0.126 | 1.70× |
+| `graph_from_incidence_matrix` | 79 × 80 directed matrix | 0.337 | 0.141 | 2.38× |
+| `Graph.add_node` | 500 prebuilt nodes | 0.271 | 0.574 | 0.47× |
+| `Graph.add_edge` | 500 prebuilt Edge objects | 0.360 | 0.312 | 1.15× |
+| `Graph.add_subgraph` | 25 subgraphs, 100 edges total | 0.033 | 0.072 | 0.45× |
+| `Graph.set_parent_graph` | 25 subgraphs, 100 edges total | 0.031 | 0.026 | 1.17× |
+| `Graph.get_node` | 500 existing node names | 0.245 | 0.264 | 0.93× |
+| `Graph.get_edge` | 500 existing endpoint pairs | 0.315 | 0.447 | 0.71× |
+| `Graph.get_subgraph` | 25 existing subgraph names | 0.024 | 0.027 | 0.91× |
+| `Graph.get_nodes` | List 500 nodes | 0.182 | 0.132 | 1.37× |
+| `Graph.get_edges` | List 500 edges | 0.172 | 0.135 | 1.27× |
+| `Graph.get_subgraphs` | List 25 subgraphs | 0.020 | 0.018 | 1.07× |
+| `Graph.del_node` | Remove 500 node names | 0.118 | 0.127 | 0.92× |
+| `Graph.del_edge` | Remove 500 endpoint pairs | 0.172 | 0.243 | 0.71× |
+| `Node.to_string` | 500 standalone labeled nodes | 0.717 | 1.265 | 0.57× |
+| `Edge.to_string` | 500 standalone edges with ports | 1.676 | 1.311 | 1.28× |
+| `Graph.to_string` | 500-edge graph | 1.849 | 0.144 | 12.88× |
+| `Graph.to_string (compound)` | 100 subgraph endpoints with ports | 1.912 | 0.305 | 6.27× |
+| `Dot.create(svg)` | 60-edge graph, Graphviz subprocess | 18.529 | 16.811 | 1.10× |
+| `Dot.create(png)` | 60-edge graph, Graphviz subprocess | 49.641 | 49.030 | 1.01× |
+| `Dot.write(raw)` | 500-edge graph, write a DOT file | 1.995 | 0.263 | 7.58× |
+| `Dot.write(svg)` | 60-edge graph, write an SVG file | 16.655 | 16.205 | 1.03× |
 
-New times are medians of 21 paired runs after two warm-ups. The script alternates
+Times are medians of 21 paired runs after two warm-ups. The script alternates
 which library goes first. Input generation and graph setup are outside the
-timed operation. Parsing includes construction of Python objects, and SVG
-includes DOT serialization, temporary file I/O, and Graphviz. Every pair
-produced identical DOT or SVG before timing. The previous pydot-rs column uses
-[the preceding 21-run measurement](https://github.com/erannir1/pydot-rs/blob/bc349f4a994177c8b876edc532a27a688f42c609/benchmarks/data/operations.json)
-on the same environment and workloads.
+timer. File-reading, preprocessing and output I/O are timed when they are part
+of the measured API call. For each operation, the script checks the return
+values, serialized graph state, or output files for equality before timing.
+The [earlier six-operation benchmark](https://github.com/erannir1/pydot-rs/blob/e6da00788b1f1329e2844e778136e17adb284041/benchmarks/data/operations.json)
+records performance before expanding the table.
 
 ### Where the time went
 
@@ -148,18 +168,24 @@ python benchmarks/render_svg.py --output /tmp/pydot-rs-render-svg.json \
 
 ## Tests and coverage
 
-The run combined **28 project tests** and **252 upstream PyDOT 4.0.1 tests**,
+The run combined **35 project tests** and **252 upstream PyDOT 4.0.1 tests**,
 including Graphviz rendering and the shape-file test. Measurements use Linux
 x86-64 and CPython 3.12.16.
 
 | Layer | Line or statement coverage | Other coverage |
 | --- | ---: | --- |
-| Rust extension | 92.9% (1110/1195) | 77.0% (1333/1732) instrumented regions |
-| Python compatibility layer | 89.9% (567/631) | 79.1% (136/172) branches |
+| Rust extension | 95.3% (1146/1202) | 79.2% (1378/1740) instrumented regions |
+| Python compatibility layer | 90.5% (571/631) | 80.2% (138/172) branches |
 
 The native coverage report comes from an LLVM-instrumented wheel loaded by the
 Python test processes. Coverage.py measures the Python layer. The Linux run
 covers the Linux rendering path. The Windows-specific path needs Windows tests.
+
+The port and subgraph formatter added compatibility paths for custom
+indentation, unusual record types, nested graph options, reparented subgraphs,
+and the serialization depth limit. Regression tests now exercise those paths,
+malformed DOT, and Graphviz executable lookup failures. Line coverage in
+`model.rs` rose from 90.4% to 94.6%.
 
 To reproduce, use [the PyDOT 4.0.1 source archive](https://pypi.org/project/pydot/4.0.1/#files)
 (SHA-256 `c2148f681c4a33e08bf0e26a9e5f8e4099a82e0e2a068098f32ce86577364ad5`).

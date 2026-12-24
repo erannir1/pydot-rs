@@ -60,6 +60,13 @@ class ParserTest(unittest.TestCase):
     def test_incomplete_graph_returns_none(self):
         self.assertIsNone(dot.graph_from_dot_data("digraph g { a -> b"))
 
+    def test_strict_parser_rejects_invalid_tokens_and_values(self):
+        for invalid in ("a @ b", 'a [label="joined" + bare]', "a [weight=-heavy]"):
+            with self.subTest(invalid=invalid):
+                self.assertIsNone(
+                    dot.graph_from_dot_data(f"digraph g {{ {invalid} }}", strict_input=True)
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

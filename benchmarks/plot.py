@@ -27,8 +27,9 @@ def main():
             "svg.fonttype": "none",
         }
     )
-    figure, axis = plt.subplots(figsize=(10.2, 4.1), facecolor="#fbfcfe")
-    figure.subplots_adjust(left=0.31, right=0.91, bottom=0.18, top=0.79)
+    height = max(4.1, 1.65 + 0.30 * len(rows))
+    figure, axis = plt.subplots(figsize=(10.2, height), facecolor="#fbfcfe")
+    figure.subplots_adjust(left=0.32, right=0.91, bottom=0.74 / height, top=1 - 0.90 / height)
     axis.set_facecolor("#fbfcfe")
     axis.set_xscale("log")
     axis.set_axisbelow(True)
@@ -54,7 +55,7 @@ def main():
     axis.set_yticks(range(len(rows)), [row["operation"] for row in rows])
     axis.invert_yaxis()
     axis.set_xlim(min(0.75, min(ratios) / 1.65), max(2, max(ratios) * 1.75))
-    ticks = [0.25, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500]
+    ticks = [0.25, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000]
     low, high = axis.get_xlim()
     axis.set_xticks([tick for tick in ticks if low <= tick <= high])
     axis.xaxis.set_major_formatter(FuncFormatter(lambda value, _: f"{value:g}×"))
@@ -63,10 +64,10 @@ def main():
     for spine in axis.spines.values():
         spine.set_visible(False)
 
-    figure.text(0.045, 0.945, "PyDOT operations on the Rust backend", fontsize=18, weight="bold", color="#14243b")
+    figure.text(0.045, 1 - 0.27 / height, "PyDOT operations on the Rust backend", fontsize=18, weight="bold", color="#14243b")
     figure.text(
         0.045,
-        0.866,
+        1 - 0.58 / height,
         f"Median of {data['samples']} paired runs per operation  ·  1× is the PyDOT 4.0.1 baseline",
         fontsize=10,
         color="#4c5f77",

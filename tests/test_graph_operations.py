@@ -163,6 +163,99 @@ class GraphOperationsTest(unittest.TestCase):
             "digraph G {\n  subgraph group {\n    start:p -> end:q [weight=2];\n  }\n}\n",
         )
 
+    def test_subgraph_endpoint_keeps_custom_and_numeric_indentation(self):
+        class Indent:
+            def __str__(self):
+                return ".."
+
+        [graph] = dot.graph_from_dot_data("digraph G { a:p -> { b; } }")
+        [edge] = graph.get_edges()
+        with patch.object(
+            dot.Subgraph, "to_string", autospec=True, side_effect=dot.Subgraph.to_string
+        ) as format_subgraph:
+            self.assertEqual(edge.to_string(indent=Indent()), "..a:p -> {\n....b;\n..};")
+            format_subgraph.assert_called_once()
+        for indent in (1.5, True):
+            with self.subTest(indent=indent):
+                self.assertEqual(edge.to_string(indent=indent), " a:p -> {\n  b;\n };")
+
+    def test_nested_reparenting_preserves_direction_and_subgraph_options(self):
+        graph = dot.Dot(graph_type="graph")
+        outer = dot.Subgraph("outer")
+        inner = dot.Subgraph("inner", simplify=True, suppress_disconnected=True)
+        inner.add_node(dot.Node("lonely"))
+        inner.add_edge(dot.Edge("x", "y"))
+        inner.add_edge(dot.Edge("y", "x"))
+        outer.add_subgraph(inner)
+        graph.add_subgraph(outer)
+
+        self.assertIs(inner.get_edges()[0].get_parent_graph(), graph)
+        self.assertEqual(
+            graph.to_string(indent=2),
+            "graph G {\n  subgraph outer {\n    subgraph inner {\n      x -- y;\n    }\n  }\n}\n",
+        )
+
+    def test_plain_subgraph_preserves_attributes_and_truthy_show_keyword(self):
+        graph = dot.Dot()
+        group = dot.Subgraph("group", rank="same")
+        group.set("label", "two words")
+        group.add_edge(dot.Edge("a:p", "b:q"))
+        graph.add_subgraph(group)
+        expected = (
+            'digraph G {\n  subgraph group {\n    rank=same;\n    label="two words";\n'
+            "    a:p -> b:q;\n  }\n}\n"
+        )
+        self.assertEqual(graph.to_string(indent=2), expected)
+        group.obj_dict["show_keyword"] = 1
+        self.assertEqual(graph.to_string(indent=2), expected)
+
+    def test_serialization_preserves_custom_graph_and_record_types(self):
+        class Graph(dot.Dot):
+            @staticmethod
+            def get_indent(indent, indent_level):
+                return ">" * indent_level
+
+        class State(dict):
+            pass
+
+        class Kind(str):
+            pass
+
+        graph = Graph()
+        graph.add_edge(dot.Edge(1, 2.5))
+        self.assertEqual(graph.to_string(indent=2), "digraph G {\n  1 -> 2.5;\n}\n")
+        self.assertEqual(
+            graph.to_string(indent=2, indent_level=1), ">digraph G {\n    1 -> 2.5;\n>}\n"
+        )
+        plain = dot.Dot()
+        plain.add_edge(dot.Edge(1, 2.5))
+        self.assertEqual(plain.to_string(indent=2), graph.to_string(indent=2))
+
+        [parsed] = dot.graph_from_dot_data("digraph G { a:p -> { b; }; 1 -> 2.5; }")
+        expected = parsed.to_string(indent=2)
+        original = parsed.obj_dict
+        for state in (State(original), dict(original, type=Kind("digraph"))):
+            with self.subTest(state_type=type(state), graph_type=type(state["type"])):
+                parsed.obj_dict = state
+                self.assertEqual(parsed.to_string(indent=2), expected)
+
+    def test_subgraph_uses_its_current_top_graph_direction(self):
+        graph = dot.Dot()
+        group = dot.Subgraph("group")
+        group.add_edge(dot.Edge("x:p", "y:q"))
+        graph.add_subgraph(group)
+        group.set_parent_graph(dot.Dot(graph_type="graph"))
+        self.assertEqual(
+            graph.to_string(), "digraph G {\nsubgraph group {\nx:p -- y:q;\n}\n}\n"
+        )
+
+    def test_subgraph_respects_serialization_depth_limit(self):
+        graph = dot.Dot()
+        graph.add_subgraph(dot.Subgraph("inner"))
+        self.assertIn("subgraph inner", graph.to_string(indent_level=127))
+        with self.assertRaisesRegex(RecursionError, "Graph serialization depth limit exceeded"):
+            graph.to_string(indent_level=128)
+
     def test_file_round_trip(self):
         graph = dot.Dot("app")
         graph.add_edge(dot.Edge("login", "home"))
@@ -198,6 +291,12 @@ class GraphOperationsTest(unittest.TestCase):
                 self.assertEqual(dot.Dot().create_svg(), b"first -Tsvg")
                 (first / "dot").chmod(0o600)
                 self.assertEqual(dot.Dot().create_svg(), b"second -Tsvg")
+                (first / "dot").unlink()
+                (first / "dot").mkdir()
+                self.assertEqual(dot.Dot().create_svg(), b"second -Tsvg")
+            with patch.dict(os.environ, PATH=str(first / "missing")):
+                with self.assertRaisesRegex(FileNotFoundError, 'dot.*not found in path'):
+                    dot.Dot().create_svg()
 
 
     @unittest.skipUnless(shutil.which("dot"), "Graphviz is required")

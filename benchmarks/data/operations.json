@@ -13,49 +13,201 @@
     {
       "operation": "graph_from_dot_data",
       "workload": "500 labeled edges",
-      "python_ms": 475.807032,
-      "rust_ms": 0.589083,
-      "speedup": 807.7079664495495,
+      "python_ms": 496.604292,
+      "rust_ms": 0.624229,
+      "speedup": 795.5482555280194,
+      "output_equal": true
+    },
+    {
+      "operation": "graph_from_dot_file",
+      "workload": "500 labeled edges, UTF-8 file",
+      "python_ms": 487.690245,
+      "rust_ms": 0.674694,
+      "speedup": 722.8317503935117,
       "output_equal": true
     },
     {
       "operation": "graph_from_edges",
       "workload": "500 endpoint pairs",
-      "python_ms": 0.770067,
-      "rust_ms": 0.305132,
-      "speedup": 2.523717604184418,
-      "output_equal": true
-    },
-    {
-      "operation": "Graph.add_edge",
-      "workload": "500 prebuilt Edge objects",
-      "python_ms": 0.355428,
-      "rust_ms": 0.323249,
-      "speedup": 1.0995486451620886,
+      "python_ms": 0.75854,
+      "rust_ms": 0.294983,
+      "speedup": 2.571470220317781,
       "output_equal": true
     },
     {
       "operation": "graph_from_adjacency_matrix",
       "workload": "80 \u00d7 80 directed matrix",
-      "python_ms": 0.219493,
-      "rust_ms": 0.13201,
-      "speedup": 1.6626997954700402,
+      "python_ms": 0.21342,
+      "rust_ms": 0.125589,
+      "speedup": 1.699352650311731,
+      "output_equal": true
+    },
+    {
+      "operation": "graph_from_incidence_matrix",
+      "workload": "79 \u00d7 80 directed matrix",
+      "python_ms": 0.336736,
+      "rust_ms": 0.141393,
+      "speedup": 2.3815606147404753,
+      "output_equal": true
+    },
+    {
+      "operation": "Graph.add_node",
+      "workload": "500 prebuilt nodes",
+      "python_ms": 0.271318,
+      "rust_ms": 0.574283,
+      "speedup": 0.47244651156311435,
+      "output_equal": true
+    },
+    {
+      "operation": "Graph.add_edge",
+      "workload": "500 prebuilt Edge objects",
+      "python_ms": 0.360161,
+      "rust_ms": 0.312019,
+      "speedup": 1.1542918860710407,
+      "output_equal": true
+    },
+    {
+      "operation": "Graph.add_subgraph",
+      "workload": "25 subgraphs, 100 edges total",
+      "python_ms": 0.032829,
+      "rust_ms": 0.072169,
+      "speedup": 0.4548906039989469,
+      "output_equal": true
+    },
+    {
+      "operation": "Graph.set_parent_graph",
+      "workload": "25 subgraphs, 100 edges total",
+      "python_ms": 0.030986,
+      "rust_ms": 0.02649,
+      "speedup": 1.1697244243110607,
+      "output_equal": true
+    },
+    {
+      "operation": "Graph.get_node",
+      "workload": "500 existing node names",
+      "python_ms": 0.244658,
+      "rust_ms": 0.263697,
+      "speedup": 0.9277997095150873,
+      "output_equal": true
+    },
+    {
+      "operation": "Graph.get_edge",
+      "workload": "500 existing endpoint pairs",
+      "python_ms": 0.315074,
+      "rust_ms": 0.446761,
+      "speedup": 0.7052406096324433,
+      "output_equal": true
+    },
+    {
+      "operation": "Graph.get_subgraph",
+      "workload": "25 existing subgraph names",
+      "python_ms": 0.024416,
+      "rust_ms": 0.0269,
+      "speedup": 0.9076579925650557,
+      "output_equal": true
+    },
+    {
+      "operation": "Graph.get_nodes",
+      "workload": "List 500 nodes",
+      "python_ms": 0.181512,
+      "rust_ms": 0.132229,
+      "speedup": 1.3727094661534156,
+      "output_equal": true
+    },
+    {
+      "operation": "Graph.get_edges",
+      "workload": "List 500 edges",
+      "python_ms": 0.171508,
+      "rust_ms": 0.135023,
+      "speedup": 1.2702132229323893,
+      "output_equal": true
+    },
+    {
+      "operation": "Graph.get_subgraphs",
+      "workload": "List 25 subgraphs",
+      "python_ms": 0.01972,
+      "rust_ms": 0.018488,
+      "speedup": 1.0666378191259196,
+      "output_equal": true
+    },
+    {
+      "operation": "Graph.del_node",
+      "workload": "Remove 500 node names",
+      "python_ms": 0.117566,
+      "rust_ms": 0.127341,
+      "speedup": 0.9232376061127209,
+      "output_equal": true
+    },
+    {
+      "operation": "Graph.del_edge",
+      "workload": "Remove 500 endpoint pairs",
+      "python_ms": 0.172149,
+      "rust_ms": 0.243286,
+      "speedup": 0.7075992864365397,
+      "output_equal": true
+    },
+    {
+      "operation": "Node.to_string",
+      "workload": "500 standalone labeled nodes",
+      "python_ms": 0.717118,
+      "rust_ms": 1.265121,
+      "speedup": 0.5668374803674906,
+      "output_equal": true
+    },
+    {
+      "operation": "Edge.to_string",
+      "workload": "500 standalone edges with ports",
+      "python_ms": 1.676259,
+      "rust_ms": 1.31114,
+      "speedup": 1.2784744573424653,
       "output_equal": true
     },
     {
       "operation": "Graph.to_string",
       "workload": "500-edge graph",
-      "python_ms": 1.873025,
-      "rust_ms": 0.150436,
-      "speedup": 12.450643463000878,
+      "python_ms": 1.848929,
+      "rust_ms": 0.143556,
+      "speedup": 12.879496503106802,
+      "output_equal": true
+    },
+    {
+      "operation": "Graph.to_string (compound)",
+      "workload": "100 subgraph endpoints with ports",
+      "python_ms": 1.911903,
+      "rust_ms": 0.304778,
+      "speedup": 6.2731004206340355,
       "output_equal": true
     },
     {
       "operation": "Dot.create(svg)",
       "workload": "60-edge graph, Graphviz subprocess",
-      "python_ms": 15.850114,
-      "rust_ms": 15.637102,
-      "speedup": 1.0136222172113476,
+      "python_ms": 18.528643,
+      "rust_ms": 16.811367,
+      "speedup": 1.1021496943109979,
+      "output_equal": true
+    },
+    {
+      "operation": "Dot.create(png)",
+      "workload": "60-edge graph, Graphviz subprocess",
+      "python_ms": 49.641393,
+      "rust_ms": 49.029828,
+      "speedup": 1.0124733254214149,
+      "output_equal": true
+    },
+    {
+      "operation": "Dot.write(raw)",
+      "workload": "500-edge graph, write a DOT file",
+      "python_ms": 1.995489,
+      "rust_ms": 0.263115,
+      "speedup": 7.584094407388405,
+      "output_equal": true
+    },
+    {
+      "operation": "Dot.write(svg)",
+      "workload": "60-edge graph, write an SVG file",
+      "python_ms": 16.655284,
+      "rust_ms": 16.204546,
+      "speedup": 1.0278155278154661,
       "output_equal": true
     }
   ]
