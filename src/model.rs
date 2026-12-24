@@ -27,15 +27,22 @@ fn formatted_node_ref(value: &str) -> Cow<'_, str> {
 }
 
 #[pyfunction]
-pub fn insert_edge_record<'py>(
+#[pyo3(signature = (children, key, state, replace_empty=false))]
+pub fn insert_record<'py>(
     children: &Bound<'py, PyDict>,
     key: &Bound<'py, PyAny>,
     state: &Bound<'py, PyAny>,
-) -> PyResult<()> {
-    if let Some(entries) = children.get_item(key)? {
-        entries.cast::<PyList>()?.append(state)
+    replace_empty: bool,
+) -> PyResult<bool> {
+    let existing = children
+        .get_item(key)?
+        .filter(|entries| !replace_empty || entries.len().map_or(true, |count| count > 0));
+    if let Some(entries) = existing {
+        entries.cast::<PyList>()?.append(state)?;
+        Ok(false)
     } else {
-        children.set_item(key, PyList::new(children.py(), [state])?)
+        children.set_item(key, PyList::new(children.py(), [state])?)?;
+        Ok(true)
     }
 }
 
@@ -70,68 +77,23 @@ pub(crate) fn insert_edge_pairs<'py>(
     for (offset, (source, destination)) in pairs.into_iter().enumerate() {
         let points = PyTuple::new(py, [source, destination])?;
         let record = edge_record(&points, &PyDict::new(py), graph, first + offset)?;
-        insert_edge_record(&children, points.as_any(), record.as_any())?;
+        insert_record(&children, points.as_any(), record.as_any(), false)?;
     }
     state.set_item(sequence_key, first + count)
 }
 
 #[pyfunction]
-pub fn insert_child<'py>(
-    graph: &Bound<'py, PyAny>,
-    group: &str,
-    key: &Bound<'py, PyAny>,
-    child: &Bound<'py, PyAny>,
-) -> PyResult<()> {
-    let dict = graph.getattr("obj_dict")?;
-    let children = dict.get_item(group)?.cast_into::<PyDict>()?;
-    let state = child.getattr("obj_dict")?;
-    let existing = children
-        .get_item(key)?
-        .filter(|entries| group != "nodes" || entries.len().map_or(true, |count| count > 0));
-    if let Some(entries) = &existing {
-        entries.cast::<PyList>()?.append(&state)?;
-    } else {
-        children.set_item(key, PyList::new(graph.py(), [&state])?)?;
-    }
-    if group == "nodes" {
-        if existing.is_none() || child.call_method0("get_parent_graph")?.is_none() {
-            child.call_method1(
-                "set_parent_graph",
-                (graph.call_method0("get_parent_graph")?,),
-            )?;
-        }
-        child.call_method1(
-            "set_sequence",
-            (graph.call_method0("get_next_sequence_number")?,),
-        )?;
-    } else {
-        child.call_method1(
-            "set_sequence",
-            (graph.call_method0("get_next_sequence_number")?,),
-        )?;
-        child.call_method1(
-            "set_parent_graph",
-            (graph.call_method0("get_parent_graph")?,),
-        )?;
-    }
-    Ok(())
-}
-
-#[pyfunction]
-#[pyo3(signature = (children, key, index=None))]
 pub fn remove_child(
     children: &Bound<'_, PyDict>,
     key: &Bound<'_, PyAny>,
-    index: Option<&Bound<'_, PyAny>>,
+    index: &Bound<'_, PyAny>,
 ) -> PyResult<bool> {
     let Some(bucket) = children.get_item(key)? else {
         return Ok(false);
     };
-    if let Some(index) = index {
-        if index.lt(bucket.len()?)? {
-            bucket.del_item(index)?;
-            return Ok(true);
-        }
+    if index.lt(bucket.len()?)? {
+        bucket.del_item(index)?;
+        return Ok(true);
     }
     children.del_item(key)?;
     Ok(true)
@@ -153,22 +115,37 @@ pub fn next_sequence(state: &Bound<'_, PyDict>) -> PyResult<i64> {
 
 #[pyfunction]
 pub fn set_parent<'py>(state: &Bound<'py, PyAny>, parent: &Bound<'py, PyAny>) -> PyResult<()> {
+    let py = state.py();
+    let parent_key = pyo3::intern!(py, "parent_graph");
+    let groups = [
+        (pyo3::intern!(py, "nodes"), false),
+        (pyo3::intern!(py, "edges"), false),
+        (pyo3::intern!(py, "subgraphs"), true),
+    ];
     let mut pending = vec![state.clone()];
     let mut visited = std::collections::HashSet::new();
     while let Some(graph) = pending.pop() {
         if !visited.insert(graph.as_ptr()) {
             continue;
         }
-        graph.set_item("parent_graph", parent)?;
-        for group in ["nodes", "edges", "subgraphs"] {
+        graph.set_item(parent_key, parent)?;
+        for (group, subgraphs) in groups {
             let children = graph.get_item(group)?.cast_into::<PyDict>()?;
             for (_, entries) in children.iter() {
+                if !subgraphs {
+                    if let Ok(entries) = entries.cast_exact::<PyList>() {
+                        for child in entries.iter() {
+                            child.set_item(parent_key, parent)?;
+                        }
+                        continue;
+                    }
+                }
                 for child in entries.try_iter()? {
                     let child = child?;
-                    if group == "subgraphs" {
+                    if subgraphs {
                         pending.push(child);
                     } else {
-                        child.set_item("parent_graph", parent)?;
+                        child.set_item(parent_key, parent)?;
                     }
                 }
             }
@@ -178,12 +155,25 @@ pub fn set_parent<'py>(state: &Bound<'py, PyAny>, parent: &Bound<'py, PyAny>) ->
 }
 
 #[pyfunction]
+#[pyo3(signature = (node, indent, level, plain=false))]
 pub fn node_text(
     node: &Bound<'_, PyAny>,
     indent: &Bound<'_, PyAny>,
     level: usize,
+    plain: bool,
 ) -> PyResult<String> {
-    let state = node.getattr("obj_dict")?;
+    let state = node.getattr(pyo3::intern!(node.py(), "obj_dict"))?;
+    if plain && level <= 128 {
+        if let Ok(indent) = indent.cast_exact::<PyString>() {
+            if let Ok(indent) = indent.to_str() {
+                let padding = indent.repeat(level);
+                let mut text = String::new();
+                if write_plain_node(&mut text, &state, &padding, None).is_some() {
+                    return Ok(text);
+                }
+            }
+        }
+    }
     let module = node.py().import("pydot_rust.core")?;
     let name = module
         .getattr("quote_id_if_necessary")?
@@ -331,7 +321,6 @@ fn write_plain_node<'py>(
         text.push_str(&attrs);
         text.push(';');
     }
-    text.push('\n');
     Some(())
 }
 
@@ -518,7 +507,10 @@ impl<'py> PlainWriter<'py> {
         for (_, child) in ordered_children(state, None).ok()? {
             let kind = child.get_item(pyo3::intern!(state.py(), "type")).ok()?;
             match kind.cast_exact::<PyString>().ok()?.to_str().ok()? {
-                "node" => write_plain_node(&mut text, &child, &child_padding, frozen)?,
+                "node" => {
+                    write_plain_node(&mut text, &child, &child_padding, frozen)?;
+                    text.push('\n');
+                }
                 "edge" => self.edge(&mut text, &child, &child_padding, level + 1)?,
                 "subgraph" => text.push_str(&self.subgraph(&child, level + 1, false)?),
                 _ => return None,
@@ -634,6 +626,7 @@ pub fn graph_text(
             }
             if let Some(padding) = &node_padding {
                 if write_plain_node(&mut text, &obj, padding, None).is_some() {
+                    text.push('\n');
                     continue;
                 }
             }
@@ -681,25 +674,4 @@ pub fn list_children<'py>(children: &Bound<'py, PyDict>) -> PyResult<Bound<'py, 
         }
     }
     Ok(all)
-}
-
-#[pyfunction]
-#[pyo3(signature = (children, key, reverse=None))]
-pub fn lookup_children<'py>(
-    children: &Bound<'py, PyDict>,
-    key: &Bound<'py, PyAny>,
-    reverse: Option<&Bound<'py, PyAny>>,
-) -> PyResult<Bound<'py, PyList>> {
-    let matched = match (children.get_item(key)?, reverse) {
-        (Some(group), _) => Some(group),
-        (None, Some(reverse)) => children.get_item(reverse)?,
-        (None, None) => None,
-    };
-    let result = PyList::empty(children.py());
-    if let Some(group) = matched {
-        for value in group.try_iter()? {
-            result.append(value?)?;
-        }
-    }
-    Ok(result)
 }

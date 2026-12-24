@@ -2,7 +2,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyString, PyTuple};
 
-use crate::model::{edge_record, insert_edge_record};
+use crate::model::{edge_record, insert_record};
 
 type Attr = (String, Option<String>);
 type Attrs = Vec<Attr>;
@@ -388,7 +388,7 @@ impl<'py> GraphBuilder<'py> {
                     node.set_item(sequence_key, sequence)?;
                     node.set_item(name_key, &node_name)?;
                     node.set_item(pyo3::intern!(py, "port"), port)?;
-                    insert_edge_record(&nodes, node_name.as_any(), node.as_any())?;
+                    insert_record(&nodes, node_name.as_any(), node.as_any(), false)?;
                     sequence += 1;
                 }
                 Statement::Edge(points, attrs) => {
@@ -410,7 +410,7 @@ impl<'py> GraphBuilder<'py> {
                             attrs.copy()?
                         };
                         let edge = edge_record(&points, &attrs, self.parent, sequence)?;
-                        insert_edge_record(&edges, points.as_any(), edge.as_any())?;
+                        insert_record(&edges, points.as_any(), edge.as_any(), false)?;
                         sequence += 1;
                     }
                 }
@@ -418,7 +418,7 @@ impl<'py> GraphBuilder<'py> {
                     let subgraph = self.subgraph_state(body)?;
                     subgraph.set_item(sequence_key, sequence)?;
                     let name = subgraph.as_any().get_item(name_key)?;
-                    insert_edge_record(&subgraphs, &name, subgraph.as_any())?;
+                    insert_record(&subgraphs, &name, subgraph.as_any(), false)?;
                     sequence += 1;
                 }
             }

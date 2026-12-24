@@ -35,6 +35,69 @@ class GraphOperationsTest(unittest.TestCase):
         [edge] = graph.get_edge(("east", "west"))
         self.assertEqual(edge.get_source(), "west")
 
+    def test_direct_edge_lookup_takes_priority_over_reverse_lookup(self):
+        class Graph(dot.Dot):
+            def get_top_graph_type(self):
+                raise AssertionError("A direct hit does not need the parent graph")
+
+        graph = Graph(graph_type="graph")
+        graph.add_edge(dot.Edge("west", "east", label="forward"))
+        graph.add_edge(dot.Edge("east", "west", label="reverse"))
+        self.assertEqual(graph.get_edge("west", "east")[0].get_label(), "forward")
+        self.assertEqual(graph.get_edge(("east", "west"))[0].get_label(), "reverse")
+        self.assertTrue(graph.del_edge("east", "west", index=0))
+        self.assertEqual(graph.get_edge("east", "west"), [])
+
+    def test_duplicate_node_parent_and_empty_bucket_reinsertion(self):
+        graph = dot.Dot()
+        other = dot.Dot()
+        occupied = dot.Node("a")
+        existing = dot.Node("a", label="keep parent")
+        graph.add_node(occupied)
+        other.add_node(existing)
+        graph.add_node(existing)
+        self.assertIs(graph.get_node("a")[1].get_parent_graph(), other)
+
+        graph.del_node("a", index=0)
+        graph.del_node("a", index=0)
+        empty_bucket = graph.obj_dict["nodes"]["a"]
+        graph.add_node(existing)
+        self.assertEqual(empty_bucket, [])
+        self.assertIs(graph.get_node("a")[0].get_parent_graph(), graph)
+        self.assertEqual(existing.get_sequence(), 3)
+
+    def test_add_subgraph_preserves_callbacks_and_tuple_backed_children(self):
+        calls = []
+
+        class Group(dot.Subgraph):
+            def set_sequence(self, sequence):
+                calls.append("sequence")
+                super().set_sequence(sequence)
+
+            def set_parent_graph(self, parent):
+                calls.append("parent")
+                super().set_parent_graph(parent)
+
+        graph = dot.Dot()
+        group = Group("group")
+        edge = dot.Edge("a", "b")
+        group.add_edge(edge)
+        group.obj_dict["edges"][("a", "b")] = (edge.obj_dict,)
+        calls.clear()
+        graph.add_subgraph(group)
+        self.assertEqual(calls, ["sequence", "parent"])
+        self.assertIs(graph.get_subgraph("group")[0].get_edges()[0].get_parent_graph(), graph)
+
+    def test_delete_edge_accepts_node_objects_and_positional_index(self):
+        graph = dot.Dot()
+        origin, destination = dot.Node("a"), dot.Node("b")
+        graph.add_edge(dot.Edge(origin, destination, label="first"))
+        graph.add_edge(dot.Edge(origin, destination, label="second"))
+        self.assertTrue(graph.del_edge((origin, destination), -1))
+        self.assertEqual([edge.get_label() for edge in graph.get_edges()], ["first"])
+        self.assertTrue(graph.del_edge(origin, destination, index=10))
+        self.assertFalse(graph.del_edge(origin, destination))
+
     def test_build_from_named_and_numeric_endpoints(self):
         graph = dot.graph_from_edges([("first", 2), (2, "last")], node_prefix="n", directed=True)
         self.assertEqual(
@@ -119,6 +182,16 @@ class GraphOperationsTest(unittest.TestCase):
             graph.to_string(indent=2),
             "digraph G {\n" + "".join(node.to_string(2, 1) + "\n" for node in nodes) + "}\n",
         )
+
+    def test_standalone_nodes_keep_indentation_and_formatting_hooks(self):
+        node = dot.Node("two words", label="plain")
+        self.assertEqual(node.to_string(indent="..", indent_level=2), '...."two words" [label=plain];')
+        self.assertEqual(dot.Node("node").to_string(), "")
+        self.assertEqual(dot.Node("x", width=2.5).to_string(), "x [width=2.5];")
+        with patch.object(dot.Node, "_format_attr", return_value="label=custom"):
+            self.assertEqual(node.to_string(), '"two words" [label=custom];')
+        with patch.object(node, "get_indent", return_value=">>"):
+            self.assertEqual(node.to_string(), '>>"two words" [label=plain];')
 
     def test_native_ports_and_nested_subgraph_endpoints(self):
         [graph] = dot.graph_from_dot_data(

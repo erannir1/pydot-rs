@@ -24,6 +24,7 @@ from pydot_rust.classes import AttributeDict, EdgeEndpoint, FrozenDict
 
 _logger = logging.getLogger("pydot.core")
 _logger.debug("pydot core module initializing")
+_MISSING = object()
 
 # fmt: off
 GRAPH_ATTRIBUTES = {
@@ -622,10 +623,17 @@ class Node(Common):
 
     def to_string(self, indent: Any = "", indent_level: int = 1) -> str:
         """Return string representation of node in DOT language."""
-        return _native.node_text(self, indent, indent_level)
+        plain = (
+            type(self) is Node
+            and len(self.__dict__) == 1
+            and (Node.get_indent, Node.attrs_string, Node.formatted_attr_list, Node._format_attr)
+            == _NODE_FORMAT_METHODS
+        )
+        return _native.node_text(self, indent, indent_level, plain)
 
 
 __generate_attribute_methods(Node, NODE_ATTRIBUTES)
+_NODE_FORMAT_METHODS = (Node.get_indent, Node.attrs_string, Node.formatted_attr_list, Node._format_attr)
 
 
 class Edge(Common):
@@ -972,7 +980,11 @@ class Graph(Common):
         """
         if not isinstance(graph_node, Node):
             raise TypeError("add_node() received a non node class object: " + str(graph_node))
-        _native.insert_child(self, "nodes", graph_node.get_name(), graph_node)
+        name = graph_node.get_name()
+        first = _native.insert_record(self.obj_dict["nodes"], name, graph_node.obj_dict, True)
+        if first or graph_node.get_parent_graph() is None:
+            graph_node.set_parent_graph(self.get_parent_graph())
+        graph_node.set_sequence(self.get_next_sequence_number())
 
     def del_node(self, name: str | Node, index: int | None = None) -> bool:
         """Delete a node from the graph.
@@ -993,7 +1005,10 @@ class Graph(Common):
         """
         if isinstance(name, Node):
             name = name.get_name()
-        return _native.remove_child(self.obj_dict["nodes"], name, index)
+        children = self.obj_dict["nodes"]
+        if index is None:
+            return dict.pop(children, name, _MISSING) is not _MISSING
+        return _native.remove_child(children, name, index)
 
     def get_node(self, name: str) -> list[Node]:
         """Retrieve a node from the graph.
@@ -1005,7 +1020,7 @@ class Graph(Common):
         Node instances is returned.
         An empty list is returned otherwise.
         """
-        return [Node(obj_dict=state) for state in _native.lookup_children(self.obj_dict["nodes"], name)]
+        return [Node(obj_dict=state) for state in dict.get(self.obj_dict["nodes"], name, ())]
 
     def get_nodes(self) -> list[Node]:
         """Get the list of Node instances."""
@@ -1028,7 +1043,7 @@ class Graph(Common):
         if not isinstance(graph_edge, Edge):
             raise TypeError("add_edge() received a non edge class object: " + str(graph_edge))
         key = (graph_edge.get_source(), graph_edge.get_destination())
-        _native.insert_edge_record(self.obj_dict["edges"], key, graph_edge.obj_dict)
+        _native.insert_record(self.obj_dict["edges"], key, graph_edge.obj_dict)
         graph_edge.set_sequence(self.get_next_sequence_number())
         graph_edge.set_parent_graph(self.get_parent_graph())
 
@@ -1050,17 +1065,24 @@ class Graph(Common):
         If edges are deleted it returns True. If no action
         is taken it returns False.
         """
-        if isinstance(src_or_list, (list, tuple)):
-            if isinstance(dst, int):
-                index = dst
-            src, dst = src_or_list
+        if type(src_or_list) is str and type(dst) is str:
+            key = (src_or_list, dst)
         else:
-            src = src_or_list
-        if isinstance(src, Node):
-            src = src.get_name()
-        if isinstance(dst, Node):
-            dst = dst.get_name()
-        return _native.remove_child(self.obj_dict["edges"], (src, dst), index)
+            if isinstance(src_or_list, (list, tuple)):
+                if isinstance(dst, int):
+                    index = dst
+                src, dst = src_or_list
+            else:
+                src = src_or_list
+            if isinstance(src, Node):
+                src = src.get_name()
+            if isinstance(dst, Node):
+                dst = dst.get_name()
+            key = (src, dst)
+        children = self.obj_dict["edges"]
+        if index is None:
+            return dict.pop(children, key, _MISSING) is not _MISSING
+        return _native.remove_child(children, key, index)
 
     def get_edge(self, src_or_list: Any, dst: Any = None) -> list[Edge]:
         """Retrieved an edge from the graph.
@@ -1072,9 +1094,16 @@ class Graph(Common):
         a list of Edge instances is returned.
         An empty list is returned otherwise.
         """
-        points = tuple(src_or_list) if isinstance(src_or_list, (list, tuple)) and dst is None else (src_or_list, dst)
-        reverse = (points[1], points[0]) if self.get_top_graph_type() == "graph" else None
-        groups = _native.lookup_children(self.obj_dict["edges"], points, reverse)
+        if dst is None and isinstance(src_or_list, (list, tuple)):
+            points = tuple(src_or_list)
+        else:
+            points = (src_or_list, dst)
+        children = self.obj_dict["edges"]
+        groups = dict.get(children, points, _MISSING)
+        if groups is _MISSING:
+            if self.get_top_graph_type() != "graph":
+                return []
+            groups = dict.get(children, (points[1], points[0]), ())
         return [Edge(obj_dict=state) for state in groups]
 
     def get_edges(self) -> list[Edge]:
@@ -1096,7 +1125,10 @@ class Graph(Common):
         """
         if not isinstance(sgraph, (Subgraph, Cluster)):
             raise TypeError("add_subgraph() received a non subgraph class object:" + str(sgraph))
-        _native.insert_child(self, "subgraphs", sgraph.get_name(), sgraph)
+        name = sgraph.get_name()
+        _native.insert_record(self.obj_dict["subgraphs"], name, sgraph.obj_dict)
+        sgraph.set_sequence(self.get_next_sequence_number())
+        sgraph.set_parent_graph(self.get_parent_graph())
 
     def get_subgraph(self, name: str) -> list[Subgraph]:
         """Retrieved a subgraph from the graph.
@@ -1108,7 +1140,7 @@ class Graph(Common):
         Subgraph instances is returned.
         An empty list is returned otherwise.
         """
-        return [Subgraph(obj_dict=state) for state in _native.lookup_children(self.obj_dict["subgraphs"], name)]
+        return [Subgraph(obj_dict=state) for state in dict.get(self.obj_dict["subgraphs"], name, ())]
 
     def get_subgraphs(self) -> list[Subgraph]:
         return self.get_subgraph_list()

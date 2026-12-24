@@ -32,43 +32,47 @@ editing and querying their contents, serializing DOT, and rendering files.
 Format-specific helpers such as `create_svg()` and `write_svg()` dispatch to
 the measured `create()` and `write()` methods.
 
-![Log-scale comparison of 25 public operations. DOT loading shows the largest speedup. Several graph edits and individual lookups are slower in pydot-rs.](docs/speedup.svg)
+![Log-scale comparison of 25 public operations. DOT loading shows the largest speedup. Whole-node deletion and SVG creation are close to parity with PyDOT.](docs/speedup.svg)
 
 | Public API | Workload | PyDOT 4.0.1 (ms) | pydot-rs (ms) | Speedup vs. PyDOT |
 | --- | --- | ---: | ---: | ---: |
-| `graph_from_dot_data` | 500 labeled edges | 496.604 | 0.624 | 795.55× |
-| `graph_from_dot_file` | 500 labeled edges, UTF-8 file | 487.690 | 0.675 | 722.83× |
-| `graph_from_edges` | 500 endpoint pairs | 0.759 | 0.295 | 2.57× |
-| `graph_from_adjacency_matrix` | 80 × 80 directed matrix | 0.213 | 0.126 | 1.70× |
-| `graph_from_incidence_matrix` | 79 × 80 directed matrix | 0.337 | 0.141 | 2.38× |
-| `Graph.add_node` | 500 prebuilt nodes | 0.271 | 0.574 | 0.47× |
-| `Graph.add_edge` | 500 prebuilt Edge objects | 0.360 | 0.312 | 1.15× |
-| `Graph.add_subgraph` | 25 subgraphs, 100 edges total | 0.033 | 0.072 | 0.45× |
-| `Graph.set_parent_graph` | 25 subgraphs, 100 edges total | 0.031 | 0.026 | 1.17× |
-| `Graph.get_node` | 500 existing node names | 0.245 | 0.264 | 0.93× |
-| `Graph.get_edge` | 500 existing endpoint pairs | 0.315 | 0.447 | 0.71× |
-| `Graph.get_subgraph` | 25 existing subgraph names | 0.024 | 0.027 | 0.91× |
-| `Graph.get_nodes` | List 500 nodes | 0.182 | 0.132 | 1.37× |
-| `Graph.get_edges` | List 500 edges | 0.172 | 0.135 | 1.27× |
-| `Graph.get_subgraphs` | List 25 subgraphs | 0.020 | 0.018 | 1.07× |
-| `Graph.del_node` | Remove 500 node names | 0.118 | 0.127 | 0.92× |
-| `Graph.del_edge` | Remove 500 endpoint pairs | 0.172 | 0.243 | 0.71× |
-| `Node.to_string` | 500 standalone labeled nodes | 0.717 | 1.265 | 0.57× |
-| `Edge.to_string` | 500 standalone edges with ports | 1.676 | 1.311 | 1.28× |
-| `Graph.to_string` | 500-edge graph | 1.849 | 0.144 | 12.88× |
-| `Graph.to_string (compound)` | 100 subgraph endpoints with ports | 1.912 | 0.305 | 6.27× |
-| `Dot.create(svg)` | 60-edge graph, Graphviz subprocess | 18.529 | 16.811 | 1.10× |
-| `Dot.create(png)` | 60-edge graph, Graphviz subprocess | 49.641 | 49.030 | 1.01× |
-| `Dot.write(raw)` | 500-edge graph, write a DOT file | 1.995 | 0.263 | 7.58× |
-| `Dot.write(svg)` | 60-edge graph, write an SVG file | 16.655 | 16.205 | 1.03× |
+| `graph_from_dot_data` | 500 labeled edges | 473.402 | 0.624 | 758.73× |
+| `graph_from_dot_file` | 500 labeled edges, UTF-8 file | 459.579 | 0.674 | 681.78× |
+| `graph_from_edges` | 500 endpoint pairs | 0.753 | 0.316 | 2.38× |
+| `graph_from_adjacency_matrix` | 80 × 80 directed matrix | 0.217 | 0.135 | 1.61× |
+| `graph_from_incidence_matrix` | 79 × 80 directed matrix | 0.344 | 0.145 | 2.38× |
+| `Graph.add_node` | 500 prebuilt nodes | 0.264 | 0.239 | 1.11× |
+| `Graph.add_edge` | 500 prebuilt Edge objects | 0.365 | 0.324 | 1.13× |
+| `Graph.add_subgraph` | 25 subgraphs, 100 edges total | 0.036 | 0.030 | 1.20× |
+| `Graph.set_parent_graph` | 25 subgraphs, 100 edges total | 0.033 | 0.018 | 1.82× |
+| `Graph.get_node` | 500 existing node names | 0.227 | 0.205 | 1.11× |
+| `Graph.get_edge` | 500 existing endpoint pairs | 0.326 | 0.281 | 1.16× |
+| `Graph.get_subgraph` | 25 existing subgraph names | 0.025 | 0.023 | 1.05× |
+| `Graph.get_nodes` | List 500 nodes | 0.181 | 0.144 | 1.26× |
+| `Graph.get_edges` | List 500 edges | 0.182 | 0.160 | 1.14× |
+| `Graph.get_subgraphs` | List 25 subgraphs | 0.023 | 0.021 | 1.12× |
+| `Graph.del_node` | Remove 500 node names | 0.122 | 0.120 | 1.01× |
+| `Graph.del_edge` | Remove 500 endpoint pairs | 0.175 | 0.167 | 1.05× |
+| `Node.to_string` | 500 standalone labeled nodes | 0.733 | 0.310 | 2.37× |
+| `Edge.to_string` | 500 standalone edges with ports | 1.691 | 1.312 | 1.29× |
+| `Graph.to_string` | 500-edge graph | 1.863 | 0.154 | 12.07× |
+| `Graph.to_string (compound)` | 100 subgraph endpoints with ports | 1.895 | 0.307 | 6.18× |
+| `Dot.create(svg)` | 60-edge graph, Graphviz subprocess | 16.848 | 16.832 | 1.00× |
+| `Dot.create(png)` | 60-edge graph, Graphviz subprocess | 49.420 | 48.575 | 1.02× |
+| `Dot.write(raw)` | 500-edge graph, write a DOT file | 1.932 | 0.205 | 9.44× |
+| `Dot.write(svg)` | 60-edge graph, write an SVG file | 15.730 | 15.393 | 1.02× |
 
 Times are medians of 21 paired runs after two warm-ups. The script alternates
 which library goes first. Input generation and graph setup are outside the
 timer. File-reading, preprocessing and output I/O are timed when they are part
 of the measured API call. For each operation, the script checks the return
 values, serialized graph state, or output files for equality before timing.
-The [earlier six-operation benchmark](https://github.com/erannir1/pydot-rs/blob/e6da00788b1f1329e2844e778136e17adb284041/benchmarks/data/operations.json)
-records performance before expanding the table.
+The [preceding 25-operation benchmark](https://github.com/erannir1/pydot-rs/blob/efa00f57cc63af4669d99113a3fee05161e7bd74/benchmarks/data/operations.json)
+records the timings before the single-item graph operations were optimized.
+All eight operations that trailed PyDOT in that run improved. For example,
+inserting 500 prebuilt nodes went from 0.574 ms to 0.239 ms, and formatting
+500 standalone nodes went from 1.265 ms to 0.310 ms. The smallest differences
+against PyDOT in the current run are within typical timing variation.
 
 ### Where the time went
 
@@ -83,15 +87,18 @@ records performance before expanding the table.
   and 75% for the adjacency case. The factories now populate the same edge
   records in one native call. Edge lookups still expose mutable Python
   `Edge` objects backed by those records.
-- **Adding a single edge.** The old insertion called into Rust and back
-  through Python for the sequence number and parent. The Rust call now
-  inserts the record, and Python invokes the existing overridable methods
-  directly.
+- **Editing and lookup.** Rust inserts node, edge, and subgraph records.
+  The public methods invoke the overridable parent and sequence methods
+  directly. Single-key lookups read the existing buckets, and deleting a
+  whole bucket uses one dictionary operation. Edge lookup checks the parent
+  graph only when it needs to try the reverse direction. Indexed deletion
+  uses the Rust implementation.
 - **Serializing.** Rust writes ordinary node records, edge ports, and
   nested subgraphs directly, including subgraphs used as edge endpoints.
   The native formatter preserves quoted names, compass points, indentation,
-  and the root graph's edge direction. Custom values and formatting hooks
-  are handled by the compatibility methods. In a separate 101-run comparison
+  and the root graph's edge direction. Standalone nodes with standard
+  formatting use the same native formatter. Custom values and formatting
+  hooks are handled by the compatibility methods. In a separate 101-run comparison
   per pydot-rs version, serializing `Linux_kernel_diagram.gv` with
   `indent=2` took **0.092 ms**, down from **0.382 ms**. The DOT matched byte
   for byte.
@@ -168,14 +175,14 @@ python benchmarks/render_svg.py --output /tmp/pydot-rs-render-svg.json \
 
 ## Tests and coverage
 
-The run combined **35 project tests** and **252 upstream PyDOT 4.0.1 tests**,
+The run combined **40 project tests** and **252 upstream PyDOT 4.0.1 tests**,
 including Graphviz rendering and the shape-file test. Measurements use Linux
 x86-64 and CPython 3.12.16.
 
 | Layer | Line or statement coverage | Other coverage |
 | --- | ---: | --- |
-| Rust extension | 95.3% (1146/1202) | 79.2% (1378/1740) instrumented regions |
-| Python compatibility layer | 90.5% (571/631) | 80.2% (138/172) branches |
+| Rust extension | 95.5% (1126/1179) | 80.1% (1365/1704) instrumented regions |
+| Python compatibility layer | 91.2% (598/656) | 82.8% (154/186) branches |
 
 The native coverage report comes from an LLVM-instrumented wheel loaded by the
 Python test processes. Coverage.py measures the Python layer. The Linux run
@@ -183,9 +190,9 @@ covers the Linux rendering path. The Windows-specific path needs Windows tests.
 
 The port and subgraph formatter added compatibility paths for custom
 indentation, unusual record types, nested graph options, reparented subgraphs,
-and the serialization depth limit. Regression tests now exercise those paths,
-malformed DOT, and Graphviz executable lookup failures. Line coverage in
-`model.rs` rose from 90.4% to 94.6%.
+and the serialization depth limit. The suite also covers duplicate and
+reinserted nodes, precedence for direct edge hits, indexed removal, reparenting,
+and standalone node formatting hooks.
 
 To reproduce, use [the PyDOT 4.0.1 source archive](https://pypi.org/project/pydot/4.0.1/#files)
 (SHA-256 `c2148f681c4a33e08bf0e26a9e5f8e4099a82e0e2a068098f32ce86577364ad5`).
