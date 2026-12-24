@@ -15,10 +15,10 @@ permissions:
   contents: read
 
 env:
-  RELEASE_TAG: ${{ inputs.release_tag || github.event.workflow_run.head_branch }}
+  RELEASE_TAG: ${{ inputs.release_tag || 'v0.2.0' }}
 
 concurrency:
-  group: pypi-${{ inputs.release_tag || github.event.workflow_run.head_branch }}
+  group: pypi-${{ inputs.release_tag || 'v0.2.0' }}
   cancel-in-progress: false
 
 jobs:
@@ -30,8 +30,10 @@ jobs:
        github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.head_repository.full_name == github.repository &&
        github.event.workflow_run.event == 'push' &&
-       github.event.workflow_run.head_branch == 'v0.2.0' &&
-       github.event.workflow_run.head_sha == '5282dc5dd9f05dc9e09e2848632a3a0d06085181')
+       ((github.event.workflow_run.head_branch == 'v0.2.0' &&
+         github.event.workflow_run.head_sha == '5282dc5dd9f05dc9e09e2848632a3a0d06085181') ||
+        (github.event.workflow_run.head_branch == 'release-retry-v0.2.0' &&
+         github.event.workflow_run.head_sha == 'd5fcf14b0e1f2292900064ee1b0383f77ea3cd58')))
     runs-on: ubuntu-24.04
     environment:
       name: pypi
