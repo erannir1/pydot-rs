@@ -1437,8 +1437,11 @@ class Dot(Graph):
             arguments = [f"-T{format}"] + args + [fp.name]  # type: ignore
 
             try:
-                executable = prog + get_executable_extension() if prog in DEFAULT_PROGRAMS else prog
-                stdout_data, stderr_data, returncode = _native.render(executable, arguments, tmp_dir)
+                default_program = prog in DEFAULT_PROGRAMS
+                executable = prog + get_executable_extension() if default_program else prog
+                stdout_data, stderr_data, returncode = _native.render(
+                    executable, arguments, tmp_dir, resolve_path=default_program
+                )
             except OSError as e:
                 if e.errno == errno.ENOENT:
                     args = list(e.args)  # type: ignore

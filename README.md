@@ -27,23 +27,22 @@ graph.write_svg("app.svg")
 
 ## Performance by operation
 
-**Five of the six measured operations are faster than PyDOT 4.0.1.** Parsing
-500 labeled edges took **1.63 ms** and serializing a 500-edge graph took
-**0.17 ms**. SVG rendering took **18.57 ms** with pydot-rs and **16.88 ms**
-with PyDOT.
+**Parsing and serialization show the largest gains.** Parsing 500 labeled
+edges took **1.65 ms** and writing a 500-edge graph as DOT took **0.17 ms**.
+The two libraries rendered a 60-edge graph as SVG in about **16 ms** each.
 
-![Log-scale speedup chart. DOT parsing is 303.04 times as fast, serialization 11.00, building from edges 2.49, building from an adjacency matrix 1.73, and adding edges 1.12. SVG rendering is 0.91 times as fast.](docs/speedup.svg)
+![Log-scale speedup chart. DOT parsing is 282.00 times as fast, serialization 11.62, building from edges 2.57, building from an adjacency matrix 1.67, and adding edges 1.13. SVG rendering is 1.01 times as fast.](docs/speedup.svg)
 
 | Public API | Workload | PyDOT 4.0.1 (ms) | Previous pydot-rs (ms) | Current pydot-rs (ms) | Speedup vs. PyDOT |
 | --- | --- | ---: | ---: | ---: | ---: |
-| `graph_from_dot_data` | 500 labeled edges | 495.458 | 2.275 | 1.635 | 303.04× |
-| `graph_from_edges` | 500 endpoint pairs | 0.741 | 1.432 | 0.297 | 2.49× |
-| `Graph.add_edge` | 500 prebuilt Edge objects | 0.346 | 0.817 | 0.309 | 1.12× |
-| `graph_from_adjacency_matrix` | 80 × 80 directed matrix | 0.215 | 0.327 | 0.124 | 1.73× |
-| `Graph.to_string` | 500-edge graph | 1.894 | 2.097 | 0.172 | 11.00× |
-| `Dot.create(svg)` | 60-edge graph, Graphviz subprocess | 16.884 | 20.818 | 18.565 | 0.91× |
+| `graph_from_dot_data` | 500 labeled edges | 465.440 | 2.275 | 1.651 | 282.00× |
+| `graph_from_edges` | 500 endpoint pairs | 0.769 | 1.432 | 0.299 | 2.57× |
+| `Graph.add_edge` | 500 prebuilt Edge objects | 0.358 | 0.817 | 0.317 | 1.13× |
+| `graph_from_adjacency_matrix` | 80 × 80 directed matrix | 0.216 | 0.327 | 0.130 | 1.67× |
+| `Graph.to_string` | 500-edge graph | 1.959 | 2.097 | 0.169 | 11.62× |
+| `Dot.create(svg)` | 60-edge graph, Graphviz subprocess | 16.014 | 20.818 | 15.788 | 1.01× |
 
-New times are medians of 21 paired runs after two warm-ups. The script alternates
+New times are medians of 31 paired runs after two warm-ups. The script alternates
 which library goes first. Input generation and graph setup are outside the
 timed operation. Parsing includes construction of Python objects, and SVG
 includes DOT serialization, temporary file I/O, and Graphviz. Every pair
@@ -53,6 +52,15 @@ on the same environment and workloads.
 
 ### Where the time went
 
+- **Parsing DOT.** The native lexer and parser replace the general-purpose
+  pyparsing grammar. On the 500-edge case, a separate profile counted about
+  2.28 million calls for PyDOT and 13,000 for pydot-rs. Pyparsing accounted
+  for about 72% of PyDOT's profiled time by file. PyDOT materializes objects
+  in grammar callbacks, and pydot-rs materializes its compatibility objects
+  after parsing. Timed separately on 500 labeled edges, the native parser
+  and its conversion to a Python plan took about 0.44 ms. Building the
+  compatibility objects from that plan took about 1.43 ms. The ratio depends
+  on the input and the benchmark's garbage-collection settings.
 - **Building graphs.** In the earlier profile, constructing and inserting
   Python `Edge` objects took about 90% of profiled `graph_from_edges` time
   and 75% for the adjacency case. The factories now populate the same edge
@@ -67,32 +75,39 @@ on the same environment and workloads.
   subgraph endpoints, and non-string attribute values still use the general
   formatter.
 - **Rendering SVG.** Launching and waiting for Graphviz accounted for
-  about 93% of the profiled pydot-rs render time. In a separate 31-pair
-  timing with the same DOT file and arguments, the subprocess calls alone
-  took 14.63 ms through PyDOT and 15.34 ms through pydot-rs. That timing
-  includes both launching the child and Graphviz's work.
+  about 93% of the earlier profiled pydot-rs render time. On Linux with
+  glibc, launching `dot` by name with a filtered `PATH` and a child
+  directory took Rust's `fork` path. Resolving the executable before launching
+  lets Rust use `posix_spawn` on the measured host. The renderer keeps
+  the child directory and filtered environment, and delegates ambiguous
+  `PATH` lookups or failed launches to the system search. In a separate
+  81-round comparison in one Python process, the 60-edge SVG median went
+  from 20.15 ms with the old launcher to 14.41 ms with the new one. PyDOT
+  took 14.76 ms in that run. Graphviz still accounts for most of the elapsed
+  time.
 
-**Environment** Linux x86_64, AMD EPYC 9V74 80-Core Processor, CPython 3.12.16, Graphviz 2.42.4.
+**Environment** Linux x86_64, AMD EPYC 9V74 80-Core Processor, CPython 3.12.16,
+Rust 1.100.1, glibc 2.41, Graphviz 2.42.4.
 The [recorded measurements](benchmarks/data/operations.json) and
 [benchmark script](benchmarks/operations.py) are in the repository.
 
 ```bash
 python -m pip install '.[benchmark]'
-python benchmarks/operations.py --repeat 21 --output /tmp/pydot-rs-operations.json
+python benchmarks/operations.py --repeat 31 --output /tmp/pydot-rs-operations.json
 python -m pip install matplotlib
 python benchmarks/plot.py /tmp/pydot-rs-operations.json docs/speedup.svg
 ```
 
 ## Tests and coverage
 
-The run combined **21 project tests** and **252 upstream PyDOT 4.0.1 tests**,
+The run combined **22 project tests** and **252 upstream PyDOT 4.0.1 tests**,
 including Graphviz rendering and the shape-file test. Measurements use Linux
 x86-64 and CPython 3.12.16.
 
 | Layer | Line or statement coverage | Other coverage |
 | --- | ---: | --- |
-| Rust extension | 94.8% (820/865) | 77.4% (975/1260) instrumented regions |
-| Python compatibility layer | 91.7% (606/661) | 83.7% (154/184) branches |
+| Rust extension | 94.5% (847/896) | 77.6% (1003/1292) instrumented regions |
+| Python compatibility layer | 91.7% (607/662) | 83.7% (154/184) branches |
 
 The native coverage report comes from an LLVM-instrumented wheel loaded by the
 Python test processes. Coverage.py measures the Python layer. The Linux run

@@ -7,55 +7,55 @@
     "pydot_rs": "0.2.0",
     "graphviz": "dot - graphviz version 2.42.4 (0)"
   },
-  "samples": 21,
+  "samples": 31,
   "warmups": 2,
   "results": [
     {
       "operation": "graph_from_dot_data",
       "workload": "500 labeled edges",
-      "python_ms": 495.458464,
-      "rust_ms": 1.634956,
-      "speedup": 303.04085492208964,
+      "python_ms": 465.440479,
+      "rust_ms": 1.6505,
+      "speedup": 281.99968433807936,
       "output_equal": true
     },
     {
       "operation": "graph_from_edges",
       "workload": "500 endpoint pairs",
-      "python_ms": 0.741018,
-      "rust_ms": 0.297158,
-      "speedup": 2.4936834949757367,
+      "python_ms": 0.768966,
+      "rust_ms": 0.29944,
+      "speedup": 2.568013625434144,
       "output_equal": true
     },
     {
       "operation": "Graph.add_edge",
       "workload": "500 prebuilt Edge objects",
-      "python_ms": 0.345801,
-      "rust_ms": 0.308656,
-      "speedup": 1.1203443315535744,
+      "python_ms": 0.357888,
+      "rust_ms": 0.317497,
+      "speedup": 1.1272169500814182,
       "output_equal": true
     },
     {
       "operation": "graph_from_adjacency_matrix",
       "workload": "80 \u00d7 80 directed matrix",
-      "python_ms": 0.215164,
-      "rust_ms": 0.124087,
-      "speedup": 1.7339769677726111,
+      "python_ms": 0.215855,
+      "rust_ms": 0.129534,
+      "speedup": 1.6663964673367608,
       "output_equal": true
     },
     {
       "operation": "Graph.to_string",
       "workload": "500-edge graph",
-      "python_ms": 1.893736,
-      "rust_ms": 0.172159,
-      "speedup": 10.99992448840897,
+      "python_ms": 1.958725,
+      "rust_ms": 0.168623,
+      "speedup": 11.61600137585027,
       "output_equal": true
     },
     {
       "operation": "Dot.create(svg)",
       "workload": "60-edge graph, Graphviz subprocess",
-      "python_ms": 16.884283,
-      "rust_ms": 18.565431,
-      "speedup": 0.9094474025407759,
+      "python_ms": 16.014251,
+      "rust_ms": 15.787701,
+      "speedup": 1.014349777716211,
       "output_equal": true
     }
   ]

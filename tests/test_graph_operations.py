@@ -2,10 +2,13 @@
 
 from contextlib import redirect_stdout
 from io import StringIO
+import os
 from pathlib import Path
 import shutil
+import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import pydot_rust as dot
 
@@ -120,6 +123,23 @@ class GraphOperationsTest(unittest.TestCase):
             path = Path(tmp) / "graph.svg"
             self.assertTrue(graph.write(path, format="svg"))
             self.assertIn(b"<svg", path.read_bytes())
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux executable search")
+    def test_default_renderer_preserves_path_order_and_launch_fallback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            first = Path(tmp, "first")
+            second = Path(tmp, "second")
+            for directory, marker in ((first, "first"), (second, "second")):
+                directory.mkdir()
+                program = directory / "dot"
+                program.write_text(
+                    f"#!/bin/sh\nprintf '{marker} %s' \"$1\"\n", encoding="utf-8"
+                )
+                program.chmod(0o700)
+            with patch.dict(os.environ, PATH=os.pathsep.join(map(str, (first, second)))):
+                self.assertEqual(dot.Dot().create_svg(), b"first -Tsvg")
+                (first / "dot").chmod(0o600)
+                self.assertEqual(dot.Dot().create_svg(), b"second -Tsvg")
 
 
     @unittest.skipUnless(shutil.which("dot"), "Graphviz is required")
