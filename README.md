@@ -28,26 +28,26 @@ graph.write_svg("app.svg")
 ## Performance by operation
 
 **Parsing and serialization show the largest gains.** Parsing 500 labeled
-edges took **0.62 ms** and writing a 500-edge graph as DOT took **0.15 ms**.
+edges took **0.59 ms** and writing a 500-edge graph as DOT took **0.15 ms**.
 The two libraries rendered a 60-edge graph as SVG in about **16 ms** each.
 
-![Log-scale speedup chart. DOT parsing is 804.34 times as fast, serialization 12.72, building from edges 2.55, building from an adjacency matrix 1.66, and adding edges 1.12. SVG rendering is 1.01 times as fast.](docs/speedup.svg)
+![Log-scale speedup chart. DOT parsing is 807.71 times as fast, serialization 12.45, building from edges 2.52, building from an adjacency matrix 1.66, and adding edges 1.10. SVG rendering is 1.01 times as fast.](docs/speedup.svg)
 
 | Public API | Workload | PyDOT 4.0.1 (ms) | Previous pydot-rs (ms) | Current pydot-rs (ms) | Speedup vs. PyDOT |
 | --- | --- | ---: | ---: | ---: | ---: |
-| `graph_from_dot_data` | 500 labeled edges | 501.175 | 1.651 | 0.623 | 804.34× |
-| `graph_from_edges` | 500 endpoint pairs | 0.765 | 0.299 | 0.299 | 2.55× |
-| `Graph.add_edge` | 500 prebuilt Edge objects | 0.353 | 0.317 | 0.316 | 1.12× |
-| `graph_from_adjacency_matrix` | 80 × 80 directed matrix | 0.217 | 0.130 | 0.131 | 1.66× |
-| `Graph.to_string` | 500-edge graph | 1.910 | 0.169 | 0.150 | 12.72× |
-| `Dot.create(svg)` | 60-edge graph, Graphviz subprocess | 16.118 | 15.788 | 15.978 | 1.01× |
+| `graph_from_dot_data` | 500 labeled edges | 475.807 | 0.623 | 0.589 | 807.71× |
+| `graph_from_edges` | 500 endpoint pairs | 0.770 | 0.299 | 0.305 | 2.52× |
+| `Graph.add_edge` | 500 prebuilt Edge objects | 0.355 | 0.316 | 0.323 | 1.10× |
+| `graph_from_adjacency_matrix` | 80 × 80 directed matrix | 0.219 | 0.131 | 0.132 | 1.66× |
+| `Graph.to_string` | 500-edge graph | 1.873 | 0.150 | 0.150 | 12.45× |
+| `Dot.create(svg)` | 60-edge graph, Graphviz subprocess | 15.850 | 15.978 | 15.637 | 1.01× |
 
 New times are medians of 21 paired runs after two warm-ups. The script alternates
 which library goes first. Input generation and graph setup are outside the
 timed operation. Parsing includes construction of Python objects, and SVG
 includes DOT serialization, temporary file I/O, and Graphviz. Every pair
 produced identical DOT or SVG before timing. The previous pydot-rs column uses
-[the previous 31-run measurement](https://github.com/erannir1/pydot-rs/blob/0d98353fc863000cf368f2a66d625d1e1b29b3d7/benchmarks/data/operations.json)
+[the preceding 21-run measurement](https://github.com/erannir1/pydot-rs/blob/bc349f4a994177c8b876edc532a27a688f42c609/benchmarks/data/operations.json)
 on the same environment and workloads.
 
 ### Where the time went
@@ -67,12 +67,14 @@ on the same environment and workloads.
   through Python for the sequence number and parent. The Rust call now
   inserts the record, and Python invokes the existing overridable methods
   directly.
-- **Serializing.** Per-edge formatting accounted for about 88% of the
-  profiled time on the edge-only graph. Rust writes ordinary node and edge
-  records directly. Edge ports, subgraph endpoints, and non-string attribute
-  values still use the general formatter. In a separate comparison of the
-  two pydot-rs versions, serializing `profile.gv` fell from 0.232 ms to
-  0.053 ms, using the median of 101 runs per version.
+- **Serializing.** Rust writes ordinary node records, edge ports, and
+  nested subgraphs directly, including subgraphs used as edge endpoints.
+  The native formatter preserves quoted names, compass points, indentation,
+  and the root graph's edge direction. Custom values and formatting hooks
+  are handled by the compatibility methods. In a separate 101-run comparison
+  per pydot-rs version, serializing `Linux_kernel_diagram.gv` with
+  `indent=2` took **0.092 ms**, down from **0.382 ms**. The DOT matched byte
+  for byte.
 - **Rendering SVG.** Launching and waiting for Graphviz accounted for
   about 93% of the earlier profiled pydot-rs render time. On Linux with
   glibc, launching `dot` by name with a filtered `PATH` and a child
@@ -99,32 +101,44 @@ python benchmarks/plot.py /tmp/pydot-rs-operations.json docs/speedup.svg
 
 ### SVG rendering on five real DOT files
 
-**All five files produced byte-identical SVG in every run.** Resolving the
-Graphviz executable saved about **0.9–1.5 ms** per render in the four smaller
-cases, using the median of the paired differences. For the 1,616-edge graph,
-which took about **600 ms** to render, the pydot-rs median was 1.6% slower
-than PyDOT. The middle half of the paired differences on that file ranged
-from pydot-rs being **18 ms faster to 25 ms slower**.
+**Every measured DOT string and SVG file matched across the libraries.**
+SVG rendering medians were close. On `badvoro.dot`, the middle half of the
+paired differences ranged from pydot-rs being **29 ms faster to 38 ms
+slower**. On the four smaller files, resolving the Graphviz executable saved
+about **1.3–1.9 ms** per render, using the median of the paired differences.
 
 | Input | Edges | PyDOT 4.0.1 (ms) | pydot-rs without launcher optimization (ms) | pydot-rs (ms) | PyDOT time ÷ pydot-rs time |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `badvoro.dot` | 1,616 | 596.41 | 590.77 | 606.22 | 0.98× |
-| `sched1.dot` | 27 | 14.66 | 15.20 | 14.31 | 1.02× |
-| `cargo-dependencies.dot` | 91 | 17.83 | 18.45 | 17.66 | 1.01× |
-| `profile.gv` | 85 | 18.17 | 18.43 | 17.16 | 1.06× |
-| `Linux_kernel_diagram.gv` | 68 | 23.86 | 23.95 | 22.91 | 1.04× |
+| `badvoro.dot` | 1,616 | 616.47 | 605.85 | 606.19 | 1.02× |
+| `sched1.dot` | 27 | 14.86 | 16.61 | 14.72 | 1.01× |
+| `cargo-dependencies.dot` | 91 | 19.21 | 20.47 | 18.22 | 1.05× |
+| `profile.gv` | 85 | 18.54 | 19.19 | 17.76 | 1.04× |
+| `Linux_kernel_diagram.gv` | 68 | 25.41 | 26.32 | 24.26 | 1.05× |
 
 Times are medians of 21 matched rounds after three warm-ups. Each round
 rotates the starting implementation. The timer covers `create_svg()`,
 including DOT serialization, temporary file I/O, and Graphviz. Both libraries
 load and parse the input before timing. The diagnostic column disables
 executable resolution in the current pydot-rs renderer to isolate its effect.
-The [recorded results](benchmarks/data/render-svg.json) include the quartiles,
-paired differences, and SHA-256 digests of every input and output.
 
-Run [the SVG benchmark](benchmarks/render_svg.py) with the same inputs as the
-five-file parsing benchmark below. The environment is the same as in the
-operation benchmark above.
+#### DOT serialization on the same inputs
+
+| Input | PyDOT 4.0.1 (ms) | pydot-rs (ms) | Speedup |
+| --- | ---: | ---: | ---: |
+| `badvoro.dot` | 5.904 | 0.352 | 16.80× |
+| `sched1.dot` | 0.193 | 0.024 | 7.95× |
+| `cargo-dependencies.dot` | 0.429 | 0.033 | 13.05× |
+| `profile.gv` | 0.736 | 0.064 | 11.52× |
+| `Linux_kernel_diagram.gv` | 1.080 | 0.121 | 8.92× |
+
+These medians time `Graph.to_string()` on the already parsed graphs over
+21 paired rounds after three warm-ups. The
+[recorded results](benchmarks/data/render-svg.json) include the quartiles,
+paired SVG differences, and SHA-256 digests of the inputs and SVG outputs.
+
+Run [the serialization and rendering benchmark](benchmarks/render_svg.py)
+with the same inputs as the five-file parsing benchmark below. The environment
+is the same as in the operation benchmark above.
 
 ```bash
 python benchmarks/render_svg.py --output /tmp/pydot-rs-render-svg.json \
@@ -134,14 +148,14 @@ python benchmarks/render_svg.py --output /tmp/pydot-rs-render-svg.json \
 
 ## Tests and coverage
 
-The run combined **24 project tests** and **252 upstream PyDOT 4.0.1 tests**,
+The run combined **28 project tests** and **252 upstream PyDOT 4.0.1 tests**,
 including Graphviz rendering and the shape-file test. Measurements use Linux
 x86-64 and CPython 3.12.16.
 
 | Layer | Line or statement coverage | Other coverage |
 | --- | ---: | --- |
-| Rust extension | 94.3% (962/1020) | 77.7% (1160/1492) instrumented regions |
-| Python compatibility layer | 91.1% (570/626) | 81.2% (138/170) branches |
+| Rust extension | 92.9% (1110/1195) | 77.0% (1333/1732) instrumented regions |
+| Python compatibility layer | 89.9% (567/631) | 79.1% (136/172) branches |
 
 The native coverage report comes from an LLVM-instrumented wheel loaded by the
 Python test processes. Coverage.py measures the Python layer. The Linux run
@@ -175,8 +189,8 @@ The dependency scan and test coverage measure different things.
 ## Compatibility and license
 
 Rust tokenizes and parses DOT, builds the graph records, runs the edge and
-matrix factories, implements key graph edits, formats common node and edge
-records, and launches Graphviz. Python supplies the public classes, their
+matrix factories, implements key graph edits, formats nodes, edges and
+subgraphs, and launches Graphviz. Python supplies the public classes, their
 mutable `obj_dict` state, formatting hooks, and compatibility helpers.
 Graphviz computes the layout and writes the rendered formats. The optional
 `legacy-parser` extra exposes pyparsing-shaped results for supported older

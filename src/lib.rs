@@ -14,6 +14,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(model::node_text, module)?)?;
     module.add_function(wrap_pyfunction!(model::edge_text, module)?)?;
     module.add_function(wrap_pyfunction!(model::graph_text, module)?)?;
+    module.add_function(wrap_pyfunction!(model::node_ref, module)?)?;
     module.add_function(wrap_pyfunction!(model::insert_child, module)?)?;
     module.add_function(wrap_pyfunction!(model::insert_edge_record, module)?)?;
     module.add_function(wrap_pyfunction!(model::remove_child, module)?)?;

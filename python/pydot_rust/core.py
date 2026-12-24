@@ -755,6 +755,12 @@ class Edge(Common):
         return False
 
     def parse_node_ref(self, node_ref: EdgeEndpoint) -> EdgeEndpoint:
+        if type(node_ref) is str:
+            try:
+                return _native.node_ref(node_ref)
+            except UnicodeEncodeError:
+                # Preserve quoted references that need no UTF-8 conversion.
+                pass
         if not isinstance(node_ref, str):
             return node_ref
 

@@ -1,4 +1,4 @@
-"""Compare SVG rendering on UTF-8 DOT files with parsing outside the timer."""
+"""Compare DOT serialization and SVG rendering on pre-parsed UTF-8 DOT files."""
 
 import argparse
 from contextlib import nullcontext
@@ -25,6 +25,23 @@ def summary(samples):
     return {"median": median(samples), "p25": lower, "p75": upper}
 
 
+def compare_dot(path, reference, candidate, repeat, warmups):
+    cases = (("pydot", reference), ("pydot_rs", candidate))
+    samples = {name: [] for name, _ in cases}
+    expected = tuple(graph.to_string() for graph in reference)
+    for round_number in range(repeat + warmups):
+        order = cases if round_number % 2 == 0 else cases[::-1]
+        for name, graphs in order:
+            start = perf_counter_ns()
+            output = tuple(graph.to_string() for graph in graphs)
+            elapsed_ms = (perf_counter_ns() - start) / 1_000_000
+            if output != expected:
+                raise ValueError(f"{path}: {name} produced different DOT")
+            if round_number >= warmups:
+                samples[name].append(elapsed_ms)
+    return {name: summary(values) for name, values in samples.items()}
+
+
 def compare(path, repeat, warmups):
     data = path.read_bytes()
     source = data.decode("utf-8")
@@ -32,8 +49,7 @@ def compare(path, repeat, warmups):
     candidate = pydot_rust.graph_from_dot_data(source)
     if not reference or not candidate:
         raise ValueError(f"{path}: one or both parsers rejected the input")
-    if [g.to_string() for g in reference] != [g.to_string() for g in candidate]:
-        raise ValueError(f"{path}: the libraries produced different DOT")
+    dot_times = compare_dot(path, reference, candidate, repeat, warmups)
 
     keys = ("pydot", "pydot_rs_before", "pydot_rs")
     samples = {key: [] for key in keys}
@@ -75,6 +91,8 @@ def compare(path, repeat, warmups):
         "dot_sha256": sha256(data).hexdigest(),
         "edges": edge_count(reference),
         "graphs": len(reference),
+        "dot_text_equal": True,
+        "dot_times_ms": dot_times,
         "svg_bytes": sum(map(len, expected)),
         "svg_sha256": [sha256(svg).hexdigest() for svg in expected],
         "svg_bytes_equal": True,

@@ -120,6 +120,49 @@ class GraphOperationsTest(unittest.TestCase):
             "digraph G {\n" + "".join(node.to_string(2, 1) + "\n" for node in nodes) + "}\n",
         )
 
+    def test_native_ports_and_nested_subgraph_endpoints(self):
+        [graph] = dot.graph_from_dot_data(
+            'strict digraph G { source:out:n -> { subgraph inner { a:p -> b:q; }; c; }'
+            ' -> "a:b":in; subgraph group { d:r -> e:s; } }'
+        )
+        first, _ = graph.get_edges()
+        first_line = (
+            "  source:out:n -> {\n    subgraph inner {\n      a:p -> b:q;\n    }\n    c;\n  };"
+        )
+        expected = (
+            "strict digraph G {\n" + first_line + "\n"
+            '  {\n    subgraph inner {\n      a:p -> b:q;\n    }\n    c;\n  } -> "a:b":in;\n'
+            "  subgraph group {\n    d:r -> e:s;\n  }\n}\n"
+        )
+        with patch.object(dot.Subgraph, "to_string", side_effect=AssertionError):
+            self.assertEqual(first.to_string(indent=2), first_line)
+            with patch.object(dot.Edge, "parse_node_ref", side_effect=AssertionError):
+                self.assertEqual(graph.to_string(indent=2), expected)
+
+    def test_undirected_subgraph_endpoint_and_quoted_port(self):
+        [graph] = dot.graph_from_dot_data(
+            'graph G { "left:node":"port name" -- { subgraph inner { a:p -- b:q; }; c; } }'
+        )
+        self.assertEqual(
+            graph.to_string(indent=2),
+            'graph G {\n  "left:node":"port name" -- {\n    subgraph inner {\n'
+            "      a:p -- b:q;\n    }\n    c;\n  };\n}\n",
+        )
+
+    def test_quoted_port_reference_can_preserve_a_lone_surrogate(self):
+        reference = '"\ud800":port'
+        self.assertEqual(dot.Edge().parse_node_ref(reference), reference)
+
+    def test_subgraph_with_custom_values_uses_compatibility_formatter(self):
+        graph = dot.Dot()
+        group = dot.Subgraph("group")
+        group.add_edge(dot.Edge("start:p", "end:q", weight=2))
+        graph.add_subgraph(group)
+        self.assertEqual(
+            graph.to_string(indent=2),
+            "digraph G {\n  subgraph group {\n    start:p -> end:q [weight=2];\n  }\n}\n",
+        )
+
     def test_file_round_trip(self):
         graph = dot.Dot("app")
         graph.add_edge(dot.Edge("login", "home"))

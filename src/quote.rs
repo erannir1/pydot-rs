@@ -1,4 +1,5 @@
 use pyo3::prelude::*;
+use std::borrow::Cow;
 
 const KEYWORDS: [&str; 6] = ["graph", "subgraph", "digraph", "node", "edge", "strict"];
 
@@ -91,17 +92,24 @@ pub fn id_needs_quotes(value: &str) -> bool {
 
 #[pyfunction]
 pub fn quote_id(value: String, unquoted_keywords: Vec<String>) -> String {
-    if value.is_empty()
-        || unquoted_keywords
-            .iter()
-            .any(|word| word.eq_ignore_ascii_case(&value))
+    if unquoted_keywords
+        .iter()
+        .any(|word| word.eq_ignore_ascii_case(&value))
     {
         return value;
     }
-    if keyword(&value) || id_needs_quotes(&value) {
-        return make_quoted(&value);
+    match quoted_id(&value) {
+        Cow::Borrowed(_) => value,
+        Cow::Owned(quoted) => quoted,
     }
-    value
+}
+
+pub(crate) fn quoted_id(value: &str) -> Cow<'_, str> {
+    if !value.is_empty() && (keyword(value) || id_needs_quotes(value)) {
+        Cow::Owned(make_quoted(value))
+    } else {
+        Cow::Borrowed(value)
+    }
 }
 
 #[pyfunction]
