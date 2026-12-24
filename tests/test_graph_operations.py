@@ -96,8 +96,80 @@ class GraphOperationsTest(unittest.TestCase):
         graph.add_edge(dot.Edge(origin, destination, label="second"))
         self.assertTrue(graph.del_edge((origin, destination), -1))
         self.assertEqual([edge.get_label() for edge in graph.get_edges()], ["first"])
-        self.assertTrue(graph.del_edge(origin, destination, index=10))
+        self.assertFalse(graph.del_edge(origin, destination, index=10))
+        self.assertEqual([edge.get_label() for edge in graph.get_edges()], ["first"])
+        self.assertTrue(graph.del_edge(origin, destination))
         self.assertFalse(graph.del_edge(origin, destination))
+
+    def test_out_of_range_child_indexes_preserve_records(self):
+        graph = dot.Dot()
+        graph.add_node(dot.Node("item"))
+        graph.add_edge(dot.Edge("item", "report"))
+        for index in (-2, 1, 10**100):
+            with self.subTest(index=index):
+                self.assertFalse(graph.del_node("item", index=index))
+                self.assertFalse(graph.del_edge("item", "report", index=index))
+                self.assertEqual(len(graph.get_node("item")), 1)
+                self.assertEqual(len(graph.get_edge("item", "report")), 1)
+
+    def test_atomic_names_and_quoted_port_references(self):
+        graph = dot.Dot("app:main")
+        node = dot.Node("before", color="red")
+        node.set_name("after:port")
+        graph.add_node(node)
+        with_port = dot.Node('"target:1":out:n')
+        self.assertEqual(with_port.get_name(), '"target:1"')
+        self.assertEqual(with_port.get_port(), ":out:n")
+        graph.add_edge(dot.Edge('"after:port":"out:1":e', "target"))
+        self.assertIn('digraph "app:main" {', graph.to_string())
+        self.assertIn('"after:port" [color=red];', graph.to_string())
+        self.assertIn('"after:port":"out:1":e -> target;', graph.to_string())
+        self.assertEqual(node.to_string(indent=2), '  "after:port" [color=red];')
+        [parsed] = dot.graph_from_dot_data(graph.to_string(), strict_input=True)
+        self.assertEqual(parsed.get_nodes()[0].get_name(), '"after:port"')
+
+    def test_suppress_disconnected_preserves_default_statements(self):
+        graph = dot.Dot(suppress_disconnected=True)
+        graph.set_node_defaults(color="green")
+        graph.set_edge_defaults(style="bold")
+        graph.set_graph_defaults(rankdir="LR")
+        graph.add_node(dot.Node("unused"))
+        graph.add_edge(dot.Edge("a", "b"))
+        rendered = graph.to_string()
+        self.assertIn("node [color=green];", rendered)
+        self.assertIn("edge [style=bold];", rendered)
+        self.assertIn("graph [rankdir=LR];", rendered)
+        self.assertNotIn("unused", rendered)
+
+    def test_subgraph_objects_as_inline_endpoints(self):
+        for graph_type, operator in (("digraph", "->"), ("graph", "--")):
+            for group in (dot.Subgraph("group"), dot.Cluster("target")):
+                with self.subTest(graph_type=graph_type, kind=type(group)):
+                    graph = dot.Dot(graph_type=graph_type)
+                    group.add_edge(dot.Edge("a", "b"))
+                    edge = dot.Edge("source", group)
+                    graph.add_edge(edge)
+                    group.add_node(dot.Node("after_snapshot"))
+                    rendered = graph.to_string()
+                    self.assertIn(f"source {operator} subgraph {group.get_name()}", rendered)
+                    self.assertIn(f"a {operator} b;", rendered)
+                    self.assertNotIn("after_snapshot", rendered)
+                    [parsed] = dot.graph_from_dot_data(rendered, strict_input=True)
+                    self.assertEqual(len(parsed.get_edges()), 1)
+
+    def test_none_is_not_a_node_or_edge_endpoint(self):
+        with self.assertRaises(TypeError):
+            dot.Node(None)
+        for args in ((None, "b"), ("a", None), (("a", None),)):
+            with self.subTest(args=args), self.assertRaises(TypeError):
+                dot.Edge(*args)
+
+    def test_graphviz_diagnostics_are_available_in_logs(self):
+        with patch.object(_native, "render", return_value=(b"svg", b"verbose message", 0)):
+            with self.assertLogs("pydot.core", level="DEBUG") as log:
+                image = dot.Dot().create_svg(prog=["dot", "-v"])
+        self.assertEqual(image, b"svg")
+        self.assertIn("verbose message", log.output[-1])
 
     def test_build_from_named_and_numeric_endpoints(self):
         graph = dot.graph_from_edges([("first", 2), (2, "last")], node_prefix="n", directed=True)

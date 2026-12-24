@@ -3,6 +3,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyString, PyTuple};
 
 use crate::model::{edge_record, insert_record};
+use crate::quote::split_node_name;
 
 type Attr = (String, Option<String>);
 type Attrs = Vec<Attr>;
@@ -178,6 +179,21 @@ impl Parser {
     }
 
     fn id(&mut self) -> Result<String, ()> {
+        if self.byte(b'-') {
+            let Some(Token::Id(value)) = self.tokens.get(self.pos) else {
+                return Err(());
+            };
+            if !value.bytes().any(|byte| byte.is_ascii_digit())
+                || value.bytes().filter(|&byte| byte == b'.').count() > 1
+                || !value
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || byte == b'.')
+            {
+                return Err(());
+            }
+            self.pos += 1;
+            return Ok(format!("-{value}"));
+        }
         let token = self.tokens.get(self.pos).ok_or(())?;
         match token {
             Token::Id(value) | Token::Html(value) => {
@@ -204,33 +220,20 @@ impl Parser {
         }
     }
 
-    fn value(&mut self) -> Result<String, ()> {
-        let negative = self.byte(b'-');
-        let value = self.id()?;
-        if negative {
-            if !value
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || byte == b'.')
-            {
-                return Err(());
-            }
-            return Ok(format!("-{value}"));
-        }
-        Ok(value)
-    }
-
     fn attrs(&mut self) -> Result<Attrs, ()> {
         let mut attrs = Vec::new();
         while self.byte(b'[') {
             while !self.byte(b']') {
                 let key = self.id()?;
                 let value = if self.byte(b'=') {
-                    Some(self.value()?)
+                    Some(self.id()?)
                 } else {
                     None
                 };
                 attrs.push((key, value));
-                self.byte(b',');
+                if !self.byte(b',') {
+                    self.byte(b';');
+                }
             }
         }
         Ok(attrs)
@@ -289,7 +292,7 @@ impl Parser {
         }
         match point {
             Endpoint::Node(name) if self.byte(b'=') => {
-                Ok(Statement::Attr((name, Some(self.value()?))))
+                Ok(Statement::Attr((name, Some(self.id()?))))
             }
             Endpoint::Node(mut name) => {
                 let has_attrs = self.tokens.get(self.pos) == Some(&Token::Char(b'['));
@@ -372,14 +375,7 @@ impl<'py> GraphBuilder<'py> {
             match statement {
                 Statement::Attr((key, value)) => attributes.set_item(key, value)?,
                 Statement::Node(name, attrs) => {
-                    let (node_name, port) = match name.find(':') {
-                        Some(index)
-                            if !name.starts_with('"') && index > 0 && index + 1 < name.len() =>
-                        {
-                            (&name[..index], Some(&name[index..]))
-                        }
-                        _ => (name.as_str(), None),
-                    };
+                    let (node_name, port) = split_node_name(&name);
                     let node_name = PyString::new(py, node_name);
                     let node = PyDict::new(py);
                     node.set_item(attrs_key, attribute_dict(py, &attrs)?)?;

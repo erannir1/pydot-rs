@@ -112,6 +112,43 @@ pub(crate) fn quoted_id(value: &str) -> Cow<'_, str> {
     }
 }
 
+pub(crate) fn quoted_name(value: &str) -> Cow<'_, str> {
+    if value.contains(':') && any_needs_quotes(value) != Some(false) {
+        Cow::Owned(make_quoted(value))
+    } else {
+        quoted_id(value)
+    }
+}
+
+pub(crate) fn port_separator(value: &str) -> Option<usize> {
+    if !value.starts_with(['"', '<']) {
+        return value.find(':').filter(|&index| index > 0);
+    }
+    let mut quoted = false;
+    let mut escaped = false;
+    let mut html_depth = 0usize;
+    for (index, byte) in value.bytes().enumerate() {
+        match byte {
+            _ if escaped => escaped = false,
+            b'\\' if quoted => escaped = true,
+            b'"' => quoted = !quoted,
+            b'<' if !quoted => html_depth += 1,
+            b'>' if !quoted => html_depth = html_depth.saturating_sub(1),
+            b':' if !quoted && html_depth == 0 => return Some(index),
+            _ => {}
+        }
+    }
+    None
+}
+
+#[pyfunction]
+pub fn split_node_name(value: &str) -> (&str, Option<&str>) {
+    match port_separator(value) {
+        Some(index) if index + 1 < value.len() => (&value[..index], Some(&value[index..])),
+        _ => (value, None),
+    }
+}
+
 #[pyfunction]
 pub fn quote_attr(value: String) -> String {
     if !keyword(&value) && any_needs_quotes(&value) == Some(false) {
