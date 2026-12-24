@@ -43,6 +43,65 @@ class GraphOperationsTest(unittest.TestCase):
         graph = dot.graph_from_adjacency_matrix([[0, 1], [1, 0]], directed=False)
         self.assertEqual(graph.to_string(), "graph G {\n1 -- 2;\n}\n")
 
+    def test_batch_edges_preserve_duplicate_records_and_sequence(self):
+        graph = dot.graph_from_edges(
+            iter([("a", "b"), ("b", "c"), ("a", "b")]), directed=True
+        )
+        first, duplicate = graph.get_edge("a", "b")
+        self.assertIs(first.get_parent_graph(), graph)
+        self.assertEqual([first.get_sequence(), duplicate.get_sequence()], [1, 3])
+        duplicate.set_label("second")
+        graph.add_edge(dot.Edge("c", "d"))
+        self.assertEqual(
+            graph.to_string(),
+            "digraph G {\na -> b;\nb -> c;\na -> b [label=second];\nc -> d;\n}\n",
+        )
+        self.assertEqual(graph.get_edge("c", "d")[0].get_sequence(), 4)
+
+    def test_adjacency_accepts_python_truthiness(self):
+        class Enabled:
+            def __bool__(self):
+                return True
+
+        graph = dot.graph_from_adjacency_matrix(((0, Enabled()), ([], 0)), directed=True)
+        self.assertEqual(graph.to_string(), "digraph G {\n1 -> 2;\n}\n")
+
+    def test_add_edge_preserves_subclass_callbacks(self):
+        class Graph(dot.Dot):
+            def get_next_sequence_number(self):
+                return 42
+
+        class Edge(dot.Edge):
+            def get_source(self):
+                return "alias"
+
+            def set_parent_graph(self, parent_graph):
+                self.called_with = parent_graph
+                super().set_parent_graph(parent_graph)
+
+        graph = Graph()
+        edge = Edge("a", "b")
+        graph.add_edge(edge)
+        self.assertEqual(edge.get_sequence(), 42)
+        self.assertIs(edge.called_with, graph)
+        self.assertEqual(graph.get_edge("alias", "b")[0].get_sequence(), 42)
+
+    def test_direct_serialization_matches_individual_edges(self):
+        graph = dot.Dot()
+        edges = [
+            dot.Edge("graph", "two words", label="", custom=None, comment="x\ny"),
+            dot.Edge('"quoted"', "edge", label="A label"),
+            dot.Edge("node:port", "other", weight=2),
+            dot.Edge("c", "d"),
+        ]
+        for edge in edges:
+            graph.add_edge(edge)
+        edges[-1].set_parent_graph(dot.Dot(graph_type="graph"))
+        self.assertEqual(
+            graph.to_string(indent=2, indent_level=1),
+            "  digraph G {\n" + "".join(edge.to_string(2, 2) + "\n" for edge in edges) + "  }\n",
+        )
+
     def test_file_round_trip(self):
         graph = dot.Dot("app")
         graph.add_edge(dot.Edge("login", "home"))

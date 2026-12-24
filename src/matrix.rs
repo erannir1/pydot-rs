@@ -1,11 +1,17 @@
 use pyo3::prelude::*;
 use pyo3::types::PyList;
 
+use crate::model::insert_edge_pairs;
+
 type Pairs = Vec<(String, String)>;
 
 #[pyfunction]
-pub fn edge_pairs(edges: &Bound<'_, PyAny>, prefix: &str) -> PyResult<Pairs> {
-    edges
+pub fn build_from_edges<'py>(
+    graph: &Bound<'py, PyAny>,
+    edges: &Bound<'py, PyAny>,
+    prefix: &str,
+) -> PyResult<()> {
+    let pairs = edges
         .try_iter()?
         .map(|edge| {
             let edge = edge?;
@@ -14,11 +20,17 @@ pub fn edge_pairs(edges: &Bound<'_, PyAny>, prefix: &str) -> PyResult<Pairs> {
                 format!("{prefix}{}", edge.get_item(1)?.str()?),
             ))
         })
-        .collect()
+        .collect::<PyResult<Pairs>>()?;
+    insert_edge_pairs(graph, pairs)
 }
 
 #[pyfunction]
-pub fn adjacency_pairs(matrix: &Bound<'_, PyAny>, prefix: &str, directed: bool) -> PyResult<Pairs> {
+pub fn build_from_adjacency<'py>(
+    graph: &Bound<'py, PyAny>,
+    matrix: &Bound<'py, PyAny>,
+    prefix: &str,
+    directed: bool,
+) -> PyResult<()> {
     let mut edges = Vec::new();
     for (origin, row) in matrix.try_iter()?.enumerate() {
         let row = row?;
@@ -36,11 +48,15 @@ pub fn adjacency_pairs(matrix: &Bound<'_, PyAny>, prefix: &str, directed: bool) 
             }
         }
     }
-    Ok(edges)
+    insert_edge_pairs(graph, edges)
 }
 
 #[pyfunction]
-pub fn incidence_pairs(matrix: &Bound<'_, PyAny>, prefix: &str) -> PyResult<Pairs> {
+pub fn build_from_incidence<'py>(
+    graph: &Bound<'py, PyAny>,
+    matrix: &Bound<'py, PyAny>,
+    prefix: &str,
+) -> PyResult<()> {
     let py = matrix.py();
     let absolute = py.import("builtins")?.getattr("abs")?;
     let mut edges = Vec::new();
@@ -61,5 +77,5 @@ pub fn incidence_pairs(matrix: &Bound<'_, PyAny>, prefix: &str) -> PyResult<Pair
             ));
         }
     }
-    Ok(edges)
+    insert_edge_pairs(graph, edges)
 }

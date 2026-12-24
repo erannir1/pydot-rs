@@ -1,6 +1,46 @@
 use pyo3::exceptions::{PyOverflowError, PyRecursionError};
 use pyo3::prelude::*;
-use pyo3::types::{PyAny, PyDict, PyList, PySet};
+use pyo3::types::{PyAny, PyDict, PyList, PySet, PyString, PyTuple};
+
+use crate::quote::{quote_attr, quote_id};
+
+#[pyfunction]
+pub fn insert_edge_record<'py>(
+    children: &Bound<'py, PyDict>,
+    key: &Bound<'py, PyAny>,
+    state: &Bound<'py, PyAny>,
+) -> PyResult<()> {
+    if let Some(entries) = children.get_item(key)? {
+        entries.cast::<PyList>()?.append(state)
+    } else {
+        children.set_item(key, PyList::new(children.py(), [state])?)
+    }
+}
+
+pub(crate) fn insert_edge_pairs<'py>(
+    graph: &Bound<'py, PyAny>,
+    pairs: Vec<(String, String)>,
+) -> PyResult<()> {
+    let py = graph.py();
+    let state = graph.getattr(pyo3::intern!(py, "obj_dict"))?;
+    let children = state
+        .get_item(pyo3::intern!(py, "edges"))?
+        .cast_into::<PyDict>()?;
+    let sequence_key = pyo3::intern!(py, "current_child_sequence");
+    let first = state.get_item(sequence_key)?.extract::<usize>()?;
+    let count = pairs.len();
+    for (offset, (source, destination)) in pairs.into_iter().enumerate() {
+        let points = PyTuple::new(py, [source, destination])?;
+        let record = PyDict::new(py);
+        record.set_item(pyo3::intern!(py, "points"), &points)?;
+        record.set_item(pyo3::intern!(py, "attributes"), PyDict::new(py))?;
+        record.set_item(pyo3::intern!(py, "type"), pyo3::intern!(py, "edge"))?;
+        record.set_item(pyo3::intern!(py, "parent_graph"), graph)?;
+        record.set_item(pyo3::intern!(py, "sequence"), first + offset)?;
+        insert_edge_record(&children, points.as_any(), record.as_any())?;
+    }
+    state.set_item(sequence_key, first + count)
+}
 
 #[pyfunction]
 pub fn insert_child<'py>(
@@ -66,14 +106,15 @@ pub fn remove_child(
 
 #[pyfunction]
 pub fn next_sequence(state: &Bound<'_, PyDict>) -> PyResult<i64> {
-    let current = match state.get_item("current_child_sequence")? {
+    let sequence_key = pyo3::intern!(state.py(), "current_child_sequence");
+    let current = match state.get_item(sequence_key)? {
         Some(value) => value.extract::<i64>()?,
         None => 1,
     };
     let next = current
         .checked_add(1)
         .ok_or_else(|| PyOverflowError::new_err("Graph sequence limit reached."))?;
-    state.set_item("current_child_sequence", next)?;
+    state.set_item(sequence_key, next)?;
     Ok(current)
 }
 
@@ -170,6 +211,71 @@ pub fn edge_text(
     ))
 }
 
+// Write ordinary records directly from their dictionaries. Return false before
+// writing anything for values that need the Python compatibility methods.
+fn write_plain_edge(
+    text: &mut String,
+    obj: &Bound<'_, PyAny>,
+    graph: &Bound<'_, PyAny>,
+    padding: &str,
+    operator: &str,
+) -> Option<()> {
+    let py = obj.py();
+    let state = obj.cast_exact::<PyDict>().ok()?;
+    if !state
+        .get_item(pyo3::intern!(py, "parent_graph"))
+        .ok()??
+        .is(graph)
+    {
+        return None;
+    }
+    let points = state.get_item(pyo3::intern!(py, "points")).ok()??;
+    let points = points.cast_exact::<PyTuple>().ok()?;
+    let source = points.get_item(0).ok()?;
+    let destination = points.get_item(1).ok()?;
+    let source = source.cast_exact::<PyString>().ok()?.to_str().ok()?;
+    let destination = destination.cast_exact::<PyString>().ok()?.to_str().ok()?;
+    if source.contains(':') || destination.contains(':') {
+        return None;
+    }
+    let attrs = state.get_item(pyo3::intern!(py, "attributes")).ok()??;
+    let attrs = attrs.cast_exact::<PyDict>().ok()?;
+    let mut rendered_attrs = String::new();
+    for (key, value) in attrs.iter() {
+        let key = key.cast_exact::<PyString>().ok()?.to_str().ok()?;
+        if !rendered_attrs.is_empty() {
+            rendered_attrs.push_str(", ");
+        } else {
+            rendered_attrs.push_str(" [");
+        }
+        rendered_attrs.push_str(key);
+        if !value.is_none() {
+            let value = value.cast_exact::<PyString>().ok()?.to_str().ok()?;
+            rendered_attrs.push('=');
+            rendered_attrs.push_str(&quote_attr(value.to_owned()));
+        }
+    }
+    if !rendered_attrs.is_empty() {
+        rendered_attrs.push(']');
+    }
+    text.push_str(padding);
+    for (index, endpoint) in [source, destination].into_iter().enumerate() {
+        if index == 1 {
+            text.push(' ');
+            text.push_str(operator);
+            text.push(' ');
+        }
+        if endpoint.starts_with('"') && endpoint.ends_with('"') {
+            text.push_str(endpoint);
+        } else {
+            text.push_str(&quote_id(endpoint.to_owned(), Vec::new()));
+        }
+    }
+    text.push_str(&rendered_attrs);
+    text.push_str(";\n");
+    Some(())
+}
+
 #[pyfunction]
 pub fn graph_text(
     graph: &Bound<'_, PyAny>,
@@ -201,9 +307,8 @@ pub fn graph_text(
     } else {
         padding.clone()
     };
-    if graph.eq(graph.call_method0("get_parent_graph")?)?
-        && graph.call_method0("get_strict")?.is_truthy()?
-    {
+    let parent = graph.call_method0("get_parent_graph")?;
+    if graph.eq(&parent)? && graph.call_method0("get_strict")?.is_truthy()? {
         text.push_str("strict ");
     }
     let kind = state.get_item("type")?.extract::<String>()?;
@@ -232,6 +337,21 @@ pub fn graph_text(
         .call_method0("get_suppress_disconnected")?
         .is_truthy()?;
     let simplify = graph.call_method0("get_simplify")?.is_truthy()?;
+    let plain_edges = !simplify
+        && parent.is(graph)
+        && (graph.get_type().is(&classes.getattr("Dot")?)
+            || graph.get_type().is(&classes.getattr("Graph")?))
+        && (indent.is_exact_instance_of::<PyString>()
+            || indent.is_exact_instance_of::<pyo3::types::PyInt>()
+            || indent.is_exact_instance_of::<pyo3::types::PyFloat>()
+            || indent.is_exact_instance_of::<pyo3::types::PyBool>());
+    let edge_padding = if plain_edges {
+        edge.call_method1("get_indent", (indent, level + 1))?
+            .extract::<String>()?
+    } else {
+        String::new()
+    };
+    let operator = if kind == "digraph" { "->" } else { "--" };
     let endpoints = PySet::empty(py)?;
     let seen_edges = PySet::empty(py)?;
     let mut children = Vec::new();
@@ -252,9 +372,16 @@ pub fn graph_text(
     children.sort_by_key(|(sequence, _)| *sequence);
 
     for (_, obj) in children {
-        let kind = obj.get_item("type")?.extract::<String>()?;
+        let child_type = obj.get_item(pyo3::intern!(py, "type"))?;
+        let kind = child_type.cast::<PyString>()?.to_str()?;
+        if kind == "edge"
+            && plain_edges
+            && write_plain_edge(&mut text, &obj, graph, &edge_padding, operator).is_some()
+        {
+            continue;
+        }
         kwargs.set_item("obj_dict", obj)?;
-        let class = match kind.as_str() {
+        let class = match kind {
             "node" => &node,
             "edge" => &edge,
             _ => &subgraph,
@@ -275,7 +402,7 @@ pub fn graph_text(
                 .extract::<String>()?
                 .as_str(),
         );
-        if matches!(kind.as_str(), "edge" | "node") {
+        if matches!(kind, "edge" | "node") {
             text.push('\n');
         }
     }

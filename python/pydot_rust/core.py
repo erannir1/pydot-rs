@@ -402,8 +402,7 @@ def graph_from_edges(
     """
 
     graph = Dot(graph_type="digraph" if directed else "graph")
-    for src, dst in _native.edge_pairs(edge_list, node_prefix):
-        graph.add_edge(Edge(src, dst))
+    _native.build_from_edges(graph, edge_list, node_prefix)
     return graph
 
 
@@ -421,8 +420,7 @@ def graph_from_adjacency_matrix(
     """
 
     graph = Dot(graph_type="digraph" if directed else "graph")
-    for src, dst in _native.adjacency_pairs(matrix, node_prefix, directed):
-        graph.add_edge(Edge(src, dst))
+    _native.build_from_adjacency(graph, matrix, node_prefix, directed)
     return graph
 
 
@@ -440,8 +438,7 @@ def graph_from_incidence_matrix(
     """
 
     graph = Dot(graph_type="digraph" if directed else "graph")
-    for src, dst in _native.incidence_pairs(matrix, node_prefix):
-        graph.add_edge(Edge(src, dst))
+    _native.build_from_incidence(graph, matrix, node_prefix)
     if not directed:
         graph.set_simplify(True)
     return graph
@@ -704,6 +701,8 @@ class Edge(Common):
 
     def _get_endpoint(self, position: int) -> EdgeEndpoint:
         ep = self.obj_dict["points"][position]
+        if type(ep) is str:
+            return ep
         if isinstance(ep, (FrozenDict, int, float)):
             return ep
         return str(ep)
@@ -1023,7 +1022,9 @@ class Graph(Common):
         if not isinstance(graph_edge, Edge):
             raise TypeError("add_edge() received a non edge class object: " + str(graph_edge))
         key = (graph_edge.get_source(), graph_edge.get_destination())
-        _native.insert_child(self, "edges", key, graph_edge)
+        _native.insert_edge_record(self.obj_dict["edges"], key, graph_edge.obj_dict)
+        graph_edge.set_sequence(self.get_next_sequence_number())
+        graph_edge.set_parent_graph(self.get_parent_graph())
 
     def del_edge(
         self, src_or_list: Any, dst: Any = None, index: int | None = None
