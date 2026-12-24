@@ -1,10 +1,10 @@
-use pyo3::exceptions::{PyOverflowError, PyRecursionError};
+use pyo3::exceptions::{PyIndexError, PyOverflowError, PyRecursionError};
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyDict, PyList, PySet, PyString, PyTuple};
 use std::borrow::Cow;
 use std::collections::HashSet;
 
-use crate::quote::{quote_attr, quoted_id};
+use crate::quote::{port_separator, quote_attr, quoted_name};
 
 #[pyfunction]
 pub fn node_ref(value: &str) -> String {
@@ -12,19 +12,20 @@ pub fn node_ref(value: &str) -> String {
 }
 
 fn formatted_node_ref(value: &str) -> Cow<'_, str> {
-    if value.starts_with('"') && value.ends_with('"') {
-        return Cow::Borrowed(value);
-    }
-    if let Some(port) = value.rfind(':').filter(|&port| port > 0) {
-        if value.starts_with('"') && value.as_bytes()[port - 1] == b'"' {
-            return Cow::Borrowed(value);
-        }
-        let mut text = quoted_id(&value[..port]).into_owned();
+    let Some(port) = port_separator(value) else {
+        return quoted_name(value);
+    };
+    let mut text = quoted_name(&value[..port]).into_owned();
+    let suffix = &value[port + 1..];
+    text.push(':');
+    if let Some(compass) = port_separator(suffix) {
+        text.push_str(&quoted_name(&suffix[..compass]));
         text.push(':');
-        text.push_str(&quoted_id(&value[port + 1..]));
-        return Cow::Owned(text);
+        text.push_str(&quoted_name(&suffix[compass + 1..]));
+    } else {
+        text.push_str(&quoted_name(suffix));
     }
-    quoted_id(value)
+    Cow::Owned(text)
 }
 
 #[pyfunction]
@@ -92,12 +93,14 @@ pub fn remove_child(
     let Some(bucket) = children.get_item(key)? else {
         return Ok(false);
     };
-    if index.lt(bucket.len()?)? {
-        bucket.del_item(index)?;
-        return Ok(true);
+    if !index.lt(bucket.len()?)? {
+        return Ok(false);
     }
-    children.del_item(key)?;
-    Ok(true)
+    match bucket.del_item(index) {
+        Ok(()) => Ok(true),
+        Err(error) if error.is_instance_of::<PyIndexError>(children.py()) => Ok(false),
+        Err(error) => Err(error),
+    }
 }
 
 #[pyfunction]
@@ -177,7 +180,7 @@ pub fn node_text(
     }
     let module = node.py().import("pydot_rust.core")?;
     let name = module
-        .getattr("quote_id_if_necessary")?
+        .getattr("_quote_name_if_necessary")?
         .call1((state.get_item("name")?, ("graph", "node", "edge")))?;
     let label = name.str()?;
     let label = label.to_str()?;
@@ -209,8 +212,9 @@ pub fn edge_text(
         let endpoint = edge.call_method0(side)?;
         let endpoint = edge.call_method1("parse_node_ref", (endpoint,))?;
         let text = if endpoint.is_instance(&frozen_dict)? {
-            if endpoint.get_type().is(&frozen_dict) {
-                let state = endpoint.cast::<PyDict>()?;
+            let state = endpoint.cast::<PyDict>()?;
+            let needs_parent = state.contains("_inline_endpoint")?;
+            if !needs_parent && endpoint.get_type().is(&frozen_dict) {
                 if let Some(parent) = state.get_item("parent_graph")? {
                     if let Some(writer) = PlainWriter::new(parent, module.as_any(), indent)
                         .ok()
@@ -223,7 +227,14 @@ pub fn edge_text(
                     }
                 }
             }
-            keyword_args.set_item("obj_dict", &endpoint)?;
+            let state = if needs_parent {
+                module
+                    .getattr("_inline_subgraph_state")?
+                    .call1((&endpoint, edge.call_method0("get_parent_graph")?))?
+            } else {
+                endpoint
+            };
+            keyword_args.set_item("obj_dict", state)?;
             subgraph
                 .call((), Some(&keyword_args))?
                 .call_method1("to_string", (indent, level, true))?
@@ -317,7 +328,7 @@ fn write_plain_node<'py>(
         if default.iter().any(|key| key.eq_ignore_ascii_case(name)) {
             text.push_str(name);
         } else {
-            text.push_str(&quoted_id(name));
+            text.push_str(&quoted_name(name));
         }
         text.push_str(&attrs);
         text.push(';');
@@ -545,7 +556,7 @@ impl<'py> PlainWriter<'py> {
             if let Some(name) = dict.get_item("name").ok()? {
                 let name = name.cast_exact::<PyString>().ok()?.to_str().ok()?;
                 if !name.is_empty() {
-                    text.push_str(&quoted_id(name));
+                    text.push_str(&quoted_name(name));
                     text.push(' ');
                 }
             }
@@ -622,7 +633,9 @@ pub fn graph_text(
         text.push(' ');
         let name = state.call_method1("get", ("name",))?;
         if name.is_truthy()? {
-            let quoted = classes.getattr("quote_id_if_necessary")?.call1((name,))?;
+            let quoted = classes
+                .getattr("_quote_name_if_necessary")?
+                .call1((name,))?;
             text.push_str(quoted.str()?.to_str()?);
             text.push(' ');
         }
@@ -707,8 +720,20 @@ pub fn graph_text(
             _ => &subgraph,
         };
         let child = class.call((), Some(&kwargs))?;
-        if kind == "node" && suppress && !endpoints.contains(child.call_method0("get_name")?)? {
-            continue;
+        if kind == "node" && suppress {
+            let name = child.call_method0("get_name")?;
+            let is_default = name
+                .cast::<PyString>()
+                .ok()
+                .and_then(|name| name.to_str().ok())
+                .is_some_and(|name| {
+                    ["node", "edge", "graph"]
+                        .iter()
+                        .any(|key| key.eq_ignore_ascii_case(name))
+                });
+            if !is_default && !endpoints.contains(name)? {
+                continue;
+            }
         }
         if kind == "edge" && simplify {
             if seen_edges.contains(&child)? {

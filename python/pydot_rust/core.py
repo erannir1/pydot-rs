@@ -320,6 +320,14 @@ def quote_id_if_necessary(
     return _native.quote_id(s, list(unquoted_keywords or ()))
 
 
+def _quote_name_if_necessary(
+    name: str, unquoted_keywords: Sequence[str] | None = None
+) -> str:
+    if isinstance(name, str) and ":" in name and _native.any_needs_quotes(name) is not False:
+        return _native.make_quoted(name)
+    return quote_id_if_necessary(name, unquoted_keywords)
+
+
 def quote_attr_if_necessary(s: str) -> str:
     """Enclose attribute value in quotes, if needed."""
     if isinstance(s, bool):
@@ -575,6 +583,8 @@ class Node(Common):
     ) -> None:
         super().__init__(obj_dict)
         if obj_dict is None:
+            if name is None:
+                raise TypeError("Node name must not be None")
             # Copy the attributes
             #
             self.obj_dict["attributes"] = dict(attrs)
@@ -582,13 +592,16 @@ class Node(Common):
             self.obj_dict["parent_graph"] = None
             self.obj_dict["sequence"] = None
 
-            # Remove the compass point
-            #
             port = None
-            if isinstance(name, str) and not name.startswith('"'):
-                idx = name.find(":")
-                if idx > 0 and idx + 1 < len(name):
-                    name, port = name[:idx], name[idx:]
+            if isinstance(name, str) and ":" in name:
+                try:
+                    name, port = _native.split_node_name(name)
+                except UnicodeEncodeError:
+                    # Preserve Python strings that cannot pass through UTF-8.
+                    if not name.startswith('"'):
+                        index = name.find(":")
+                        if 0 < index < len(name) - 1:
+                            name, port = name[:index], name[index:]
 
             if isinstance(name, int):
                 name = str(name)
@@ -646,8 +659,9 @@ class Edge(Common):
     src: source node, subgraph or cluster
     dst: destination node, subgraph or cluster
 
-    `src` and `dst` can be specified as a `Node`, `Subgraph` or
-    `Cluster` object, or as the name string of such a component.
+    `src` and `dst` can be specified as node names, `Node` objects, or
+    `Subgraph` or `Cluster` objects. Subgraphs and clusters are captured as
+    inline DOT subgraphs rather than treated as node names.
 
     All the attributes defined in the Graphviz dot language should
     be supported.
@@ -679,30 +693,25 @@ class Edge(Common):
             else:
                 _src, _dst = src, dst
 
-            ep0: EdgeEndpoint
-            ep1: EdgeEndpoint
-
-            if isinstance(_src, (Node, Subgraph, Cluster)):
-                ep0 = str(_src.get_name())
-            elif isinstance(_src, (FrozenDict, int, float)):
-                ep0 = _src
-            else:
-                ep0 = str(_src)
-
-            if isinstance(_dst, (Node, Subgraph, Cluster)):
-                ep1 = str(_dst.get_name())
-            elif isinstance(_dst, (FrozenDict, int, float)):
-                ep1 = _dst
-            else:
-                ep1 = str(_dst)
-
-            points = (ep0, ep1)
-
-            self.obj_dict["points"] = points
+            self.obj_dict["points"] = (
+                self._coerce_endpoint(_src), self._coerce_endpoint(_dst)
+            )
             self.obj_dict["attributes"] = dict(attrs)
             self.obj_dict["type"] = "edge"
             self.obj_dict["parent_graph"] = None
             self.obj_dict["sequence"] = None
+
+    @staticmethod
+    def _coerce_endpoint(endpoint: EdgeDefinition) -> EdgeEndpoint:
+        if endpoint is None:
+            raise TypeError("Edge endpoint must not be None")
+        if isinstance(endpoint, (Subgraph, Cluster)):
+            return FrozenDict(endpoint.obj_dict, _inline_endpoint=True)
+        if isinstance(endpoint, Node):
+            return str(endpoint.get_name())
+        if isinstance(endpoint, (FrozenDict, int, float)):
+            return endpoint
+        return str(endpoint)
 
     def __str__(self) -> str:
         return self.to_string()
@@ -1281,6 +1290,22 @@ class Cluster(Graph):
 __generate_attribute_methods(Cluster, CLUSTER_ATTRIBUTES)
 
 
+def _inline_subgraph_state(state: FrozenDict, parent: Graph | None) -> AttributeDict:
+    """Give a subgraph snapshot the direction of the graph containing the edge."""
+    bound_state = dict(state, parent_graph=parent)
+    for group in ("nodes", "edges", "subgraphs"):
+        children = state[group]
+        bound_state[group] = {
+            key: [
+                _inline_subgraph_state(child, parent)
+                if group == "subgraphs" else dict(child, parent_graph=parent)
+                for child in records
+            ]
+            for key, records in children.items()
+        }
+    return bound_state
+
+
 class Dot(Graph):
     """A container for handling a dot language file.
 
@@ -1387,6 +1412,8 @@ class Dot(Graph):
                 f"stdout, stderr:\n {stdout}\n{stderr}\n"
             )
             raise AssertionError(f'"{prog}" with args {arguments} returned code: {code}')
+        if stderr and _logger.isEnabledFor(logging.DEBUG):
+            _logger.debug("Graphviz %s stderr: %s", prog, stderr.decode(errors="replace"))
         return stdout
 
     def write(

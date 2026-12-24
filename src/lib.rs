@@ -25,6 +25,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(quote::id_needs_quotes, module)?)?;
     module.add_function(wrap_pyfunction!(quote::quote_id, module)?)?;
     module.add_function(wrap_pyfunction!(quote::quote_attr, module)?)?;
+    module.add_function(wrap_pyfunction!(quote::split_node_name, module)?)?;
     module.add_function(wrap_pyfunction!(matrix::build_from_edges, module)?)?;
     module.add_function(wrap_pyfunction!(matrix::build_from_adjacency, module)?)?;
     module.add_function(wrap_pyfunction!(matrix::build_from_incidence, module)?)?;
