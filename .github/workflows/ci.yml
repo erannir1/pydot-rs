@@ -52,10 +52,31 @@ jobs:
       - name: Check Rust formatting
         if: matrix.upstream
         run: cargo fmt --all --check
-      - name: Build and install a wheel
+      - name: Install the Python build tool
+        run: python -m pip install "maturin>=1.9,<2"
+      - name: Build a wheel for the selected Python
+        shell: python
         run: |
-          python -m pip install "maturin>=1.9,<2"
-          maturin build --release --locked --out dist
+          import subprocess
+          import sys
+
+          command = [
+              sys.executable, "-m", "maturin", "build", "--release", "--locked",
+              "--out", "dist", "--interpreter", sys.executable,
+          ]
+          result = subprocess.run(
+              command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+              text=True, errors="replace",
+          )
+          print(result.stdout, end="")
+          if result.returncode:
+              excerpt = "\n".join(result.stdout.splitlines()[-16:])
+              escaped = excerpt.replace("%", "%25").replace("\n", "%0A")
+              print(f"::error title=Wheel build failed::{escaped}")
+              raise SystemExit(result.returncode)
+      - name: Install the built wheel
+        shell: bash
+        run: |
           python -m pip install --no-index --only-binary=:all: --find-links dist pydot-rust
       - name: Smoke-test the installed package
         run: python scripts/smoke_wheel.py --render
